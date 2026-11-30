@@ -502,6 +502,7 @@ JObject *Flint::newArray(FExec *ctx, JClass *type, uint32_t count) {
     JObject *newObj = (JObject *)Flint::malloc(ctx, sizeof(JObject) + compSz * count);
     if (newObj == NULL) return NULL;
     new (newObj)JObject(compSz * count, type);
+    newObj->clearData();
 
     lock();
     objs.add(newObj);
@@ -513,7 +514,6 @@ JObject *Flint::newArray(FExec *ctx, JClass *type, uint32_t count) {
 JObject *Flint::newMultiArray(FExec *ctx, JClass *type, int32_t *counts, uint8_t depth) {
     JObject *array = newArray(ctx, type, *counts);
     if (array == NULL) return NULL;
-    array->clearData();
     const char *compTypeName = &type->getTypeName()[1];
     depth--;
     if (compTypeName[0] == '[' && depth > 0) {

@@ -123,49 +123,41 @@ jstring FExec::newString(const char *format, ...) {
 
 jboolArray FExec::newBoolArray(uint32_t count) {
     jboolArray ret = (jboolArray)flint->newArray(this, flint->findClass(this, "[Z"), count);
-    if (ret != NULL) ret->clearData();
     return ret;
 }
 
 jbyteArray FExec::newByteArray(uint32_t count) {
     jbyteArray ret = (jbyteArray)flint->newArray(this, flint->findClass(this, "[B"), count);
-    if (ret != NULL) ret->clearData();
     return ret;
 }
 
 jcharArray FExec::newCharArray(uint32_t count) {
     jcharArray ret = (jcharArray)flint->newArray(this, flint->findClass(this, "[C"), count);
-    if (ret != NULL) ret->clearData();
     return ret;
 }
 
 jshortArray FExec::newShortArray(uint32_t count) {
     jshortArray ret = (jshortArray)flint->newArray(this, flint->findClass(this, "[S"), count);
-    if (ret != NULL) ret->clearData();
     return ret;
 }
 
 jintArray FExec::newIntArray(uint32_t count) {
     jintArray ret = (jintArray)flint->newArray(this, flint->findClass(this, "[I"), count);
-    if (ret != NULL) ret->clearData();
     return ret;
 }
 
 jlongArray FExec::newLongArray(uint32_t count) {
     jlongArray ret = (jlongArray)flint->newArray(this, flint->findClass(this, "[J"), count);
-    if (ret != NULL) ret->clearData();
     return ret;
 }
 
 jfloatArray FExec::newFloatArray(uint32_t count) {
     jfloatArray ret = (jfloatArray)flint->newArray(this, flint->findClass(this, "[F"), count);
-    if (ret != NULL) ret->clearData();
     return ret;
 }
 
 jdoubleArray FExec::newDoubleArray(uint32_t count) {
     jdoubleArray ret = (jdoubleArray)flint->newArray(this, flint->findClass(this, "[D"), count);
-    if (ret != NULL) ret->clearData();
     return ret;
 }
 
@@ -173,7 +165,6 @@ jobjectArray FExec::newObjectArray(jclass type, uint32_t count) {
     if (type == NULL) return NULL;
     jclass cls = flint->findClassOfArray(this, type->getTypeName(), 1);
     jobjectArray ret = (jobjectArray)flint->newArray(this, cls, count);
-    if (ret != NULL) ret->clearData();
     return ret;
 }
 
@@ -2375,7 +2366,6 @@ void FExec::exec(bool initOpcodeLabels) {
         uint8_t atype = ip[1];
         JObject *obj = flint->newArray(this, flint->findClass(this, primArrayTypeName[atype - 4]), count);
         if (obj == NULL) goto exception_handler;
-        obj->clearData();
         PUSH_OBJ(obj);
         ip += 2;
         goto *opcodes[*ip];
@@ -2389,7 +2379,6 @@ void FExec::exec(bool initOpcodeLabels) {
         cls = flint->findClassOfArray(this, cls->getTypeName(), 1);
         JObject *array = flint->newArray(this, cls, count);
         if (array == NULL) goto exception_handler;
-        array->clearData();
         PUSH_OBJ(array);
         ip += 3;
         goto *opcodes[*ip];

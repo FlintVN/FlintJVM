@@ -159,7 +159,6 @@ jobjectArray NativeFile_List(FNIEnv *env, jobject file) {
     jclass strArrCls = flint->findClassOfArray((FExec *)env, "java/lang/String", 1);
     jobjectArray arr = (jobjectArray)flint->newArray((FExec *)env, strArrCls, 16);
     if (strArrCls == NULL || arr == NULL) return NULL;
-    arr->clearArray();
     uint32_t count = 0;
     FlintAPI::IO::FileInfo fileInfo;
     while (1) {
@@ -172,7 +171,6 @@ jobjectArray NativeFile_List(FNIEnv *env, jobject file) {
             if (count != arr->getLength()) {
                 jobjectArray newArr = (jobjectArray)flint->newArray((FExec *)env, strArrCls, count);
                 if (newArr == NULL) break;
-                newArr->clearArray();
                 memcpy(newArr->getData(), arr->getData(), newArr->getLength() * sizeof(jobject));
                 env->freeObject(arr);
                 arr = newArr;
@@ -182,7 +180,6 @@ jobjectArray NativeFile_List(FNIEnv *env, jobject file) {
         if (count >= arr->getLength()) {
             jobjectArray newArr = (jobjectArray)flint->newArray((FExec *)env, strArrCls, arr->getLength() + 16);
             if (newArr == NULL) break;
-            newArr->clearArray();
             memcpy(newArr->getData(), arr->getData(), arr->getLength() * sizeof(jobject));
             env->freeObject(arr);
             arr = newArr;
