@@ -25,8 +25,7 @@ bool JObject::initFields(Flint *flint, FExec *ctx, ClassLoader *loader) {
 }
 
 static void throwNoSuchFieldError(FExec *ctx, const char *clsName, const char *name) {
-    Flint *flint = ctx->getFlint();
-    JClass *excpCls = flint->findClass(ctx, "java/lang/NoSuchFieldError");
+    JClass *excpCls = ctx->findClass("java/lang/NoSuchFieldError");
     ctx->throwNew(excpCls, "Could not find the field %s.%s", clsName, name);
 }
 

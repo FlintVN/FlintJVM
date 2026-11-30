@@ -95,7 +95,7 @@ void *Flint::malloc(FExec *ctx, uint32_t size) {
     }
     if (p == NULL) {
         if (ctx != NULL) {
-            JClass *excpCls = Flint::findClass(NULL, outOfMemoryErrorTypeName);
+            JClass *excpCls = ctx->getFlint()->findClass(NULL, outOfMemoryErrorTypeName);
             if (excpCls != NULL)
                 ctx->throwNew(excpCls);
             else
@@ -117,7 +117,7 @@ void *Flint::realloc(FExec *ctx, void *p, uint32_t size) {
     }
     if (p == NULL) {
         if (ctx != NULL) {
-            JClass *excpCls = Flint::findClass(NULL, outOfMemoryErrorTypeName);
+            JClass *excpCls = ctx->getFlint()->findClass(NULL, outOfMemoryErrorTypeName);
             if (excpCls != NULL)
                 ctx->throwNew(excpCls);
             else
@@ -496,7 +496,7 @@ JObject *Flint::newArray(FExec *ctx, JClass *type, uint32_t count) {
     uint8_t compSz = type->componentSize();
     if (compSz == 0) {
         if (ctx != NULL)
-            ctx->throwNew(Flint::findClass(ctx, "java/lang/IllegalArgumentException"));
+            ctx->throwNew(ctx->getFlint()->findClass(ctx, "java/lang/IllegalArgumentException"));
         return NULL;
     }
     JObject *newObj = (JObject *)Flint::malloc(ctx, sizeof(JObject) + compSz * count);
@@ -593,8 +593,10 @@ static bool verifyComponentType(Flint *flint, FExec *ctx, const char *clsName, u
     }
     else isVaild = false;
     if (isVaild == false) {
-        JClass *excpCls = flint->findClass(ctx, "java/lang/ClassNotFoundException");
-        if (ctx != NULL) ctx->throwNew(excpCls, "%.*s", length, clsName);
+        if (ctx != NULL) {
+            JClass *excpCls = ctx->findClass("java/lang/ClassNotFoundException");
+            ctx->throwNew(excpCls, "%.*s", length, clsName);
+        }
     }
     return isVaild;
 }
@@ -659,7 +661,7 @@ ClassLoader *Flint::findLoader(FExec *ctx, const char *clsName, uint16_t length)
         if (loader == NULL) {
             unlock();
             if (ctx != NULL) {
-                JClass *excpCls = Flint::findClass(NULL, "java/lang/ClassNotFoundException");
+                JClass *excpCls = ctx->getFlint()->findClass(NULL, "java/lang/ClassNotFoundException");
                 if (excpCls == NULL) {
                     alignas(4) static const char *errMsg = "Cannot load java/lang/ClassNotFoundException";
                     ctx->excp = (JThrowable *)((uint32_t)errMsg | 0x01);
@@ -730,8 +732,10 @@ JClass *Flint::findClassOfArray(FExec *ctx, const char *clsName, uint8_t dimensi
 
 JClass *Flint::getPrimitiveClass(FExec *ctx, const char *name, uint16_t length) {
     if (JClass::isPrimitive(name, length) == 0) {
-        JClass *excpCls = Flint::findClass(ctx, "java/lang/IllegalArgumentException");
-        if (ctx != NULL) ctx->throwNew(excpCls, "primitive type name is invalid");
+        if (ctx != NULL) {
+            JClass *excpCls = ctx->findClass("java/lang/IllegalArgumentException");
+            ctx->throwNew(excpCls, "primitive type name is invalid");
+        }
     }
     lock();
 
@@ -822,7 +826,7 @@ MethodInfo *Flint::findMethod(FExec *ctx, JClass *cls, ConstNameAndType *nameAnd
         loader = super->getClassLoader();
     }
     if (ctx != NULL && !ctx->hasException())
-        ctx->throwNew(Flint::findClass(ctx, "java/lang/NoSuchMethodError"), "%s.%s", cls->getTypeName(), nameAndType->name);
+        ctx->throwNew(ctx->findClass("java/lang/NoSuchMethodError"), "%s.%s", cls->getTypeName(), nameAndType->name);
     return NULL;
 }
 
@@ -1232,7 +1236,7 @@ void Flint::objectWait(FExec *ctx, JObject *obj, int64_t millis) {
     jthread ownerThread = ctx->getOwnerThread();
 
     if (obj->monitorCount == 0 || obj->ownId != (uint32_t)ctx || ownerThread->getHandle() != FlintAPI::Thread::getCurrentThread()) {
-        ctx->throwNew(findClass(ctx, "java/lang/IllegalMonitorStateException"), "current thread is not owner");
+        ctx->throwNew(ctx->findClass("java/lang/IllegalMonitorStateException"), "current thread is not owner");
         return;
     }
 
@@ -1261,7 +1265,7 @@ void Flint::objectWait(FExec *ctx, JObject *obj, int64_t millis) {
             FlintAPI::Thread::yield();
         }
         if (!ctx->hasTerminateRequest() && ownerThread->getInterrupt()) {
-            ctx->throwNew(findClass(ctx, "java/lang/InterruptedException"), "wait interrupted");
+            ctx->throwNew(ctx->findClass("java/lang/InterruptedException"), "wait interrupted");
             ownerThread->clearInterrupt();
         }
     }
@@ -1271,7 +1275,7 @@ void Flint::objectWait(FExec *ctx, JObject *obj, int64_t millis) {
 void Flint::objectNotify(FExec *ctx, JObject *obj) {
     if (ctx == NULL) return;
     if (obj->monitorCount == 0 || obj->ownId != (uint32_t)ctx) {
-        ctx->throwNew(findClass(ctx, "java/lang/IllegalMonitorStateException"), "current thread is not owner");
+        ctx->throwNew(ctx->findClass("java/lang/IllegalMonitorStateException"), "current thread is not owner");
         return;
     }
 
@@ -1290,7 +1294,7 @@ void Flint::objectNotify(FExec *ctx, JObject *obj) {
 void Flint::objectNotifyAll(FExec *ctx, JObject *obj) {
     if (ctx == NULL) return;
     if (obj->monitorCount == 0 || obj->ownId != (uint32_t)ctx) {
-        ctx->throwNew(findClass(ctx, "java/lang/IllegalMonitorStateException"), "current thread is not owner");
+        ctx->throwNew(ctx->findClass("java/lang/IllegalMonitorStateException"), "current thread is not owner");
         return;
     }
 

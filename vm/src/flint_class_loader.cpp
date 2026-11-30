@@ -149,7 +149,7 @@ bool ClassLoader::load(FileReader *reader) {
                 break;
             default: {
                 if (ctx != NULL) {
-                    JClass *excpCls = flint->findClass(ctx, "java/lang/ClassFormatError");
+                    JClass *excpCls = ctx->findClass("java/lang/ClassFormatError");
                     ctx->throwNew(excpCls, "Constant pool tag value (%u) is invalid", tag);
                 }
                 return false;
@@ -663,7 +663,7 @@ JClass *ClassLoader::getNestMember(FExec *ctx, uint16_t index) {
 }
 
 static void throwNoSuchFieldError(FExec *ctx, const char *clsName, const char *name) {
-    JClass *excpCls = ctx->getFlint()->findClass(ctx, "java/lang/NoSuchFieldError");
+    JClass *excpCls = ctx->findClass("java/lang/NoSuchFieldError");
     ctx->throwNew(excpCls, "Could not find the field %s.%s", clsName, name);
 }
 
