@@ -71,8 +71,9 @@ private:
     void terminateRequest(void);
     int32_t getStackTrace(StackFrame *stackTrace, int32_t traceSp) const;
     bool getStackTrace(uint32_t index, StackFrame *stackTrace, bool *isEndStack) const;
-    bool readLocal(uint32_t stackIndex, uint32_t localIndex, uint32_t *value, bool *isObject) const;
-    bool readLocal(uint32_t stackIndex, uint32_t localIndex, uint64_t *value) const;
+    bool readLocal32(uint32_t stackIndex, uint32_t localIndex, uint32_t *value) const;
+    bool readLocal64(uint32_t stackIndex, uint32_t localIndex, uint64_t *value) const;
+    bool readLocalObj(uint32_t stackIndex, uint32_t localIndex, JObject **ref, bool *isObj) const;
 
     static void runTask(FExec *execution);
 public:

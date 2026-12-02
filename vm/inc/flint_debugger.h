@@ -65,7 +65,7 @@ typedef enum : uint8_t {
     DBG_RESP_CRC_FAIL = 3,
     DBG_RESP_LENGTH_INVAILD = 4,
     DBG_RESP_INVALID_FORMAT = 5,
-    DBG_RESP_UNKNOW = 0xFF,
+    DBG_RESP_UNKNOW = 0x7F,
 } DbgRespCode;
 
 class BreakPoint {
