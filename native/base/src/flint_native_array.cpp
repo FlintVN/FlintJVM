@@ -331,17 +331,16 @@ jvoid NativeArray_Set(FNIEnv *env, jobject obj, jint index, jobject v) {
             }
             case 'F': { /* float */
                 if (vc == 'B' || vc == 'C' || vc == 'S' || vc == 'I') {
-                    ((jfloatArray)obj)->getData()[index] = (jfloat)v->getFieldByIndex(0)->getInt32();
+                    ((jfloatArray)obj)->getData()[index] = (float)v->getFieldByIndex(0)->getInt32();
                     return;
                 }
                 else if (vc == 'F') {
                     int32_t tmp = v->getFieldByIndex(0)->getInt32();
-                    ((jfloatArray)obj)->getData()[index] = *(jfloat *)&tmp;
+                    ((jfloatArray)obj)->getData()[index] = __builtin_bit_cast(float, tmp);
                     return;
                 }
                 else if (vc == 'J') {
-                    int64_t tmp = v->getFieldByIndex(0)->getInt64();
-                    ((jfloatArray)obj)->getData()[index] = (jfloat)*(jdouble *)&tmp;
+                    ((jfloatArray)obj)->getData()[index] = (float)v->getFieldByIndex(0)->getInt64();
                     return;
                 }
                 else
@@ -349,21 +348,21 @@ jvoid NativeArray_Set(FNIEnv *env, jobject obj, jint index, jobject v) {
             }
             case 'D': { /* double */
                 if (vc == 'B' || vc == 'C' || vc == 'S' || vc == 'I') {
-                    ((jdoubleArray)obj)->getData()[index] = (jdouble)v->getFieldByIndex(0)->getInt32();
+                    ((jdoubleArray)obj)->getData()[index] = (double)v->getFieldByIndex(0)->getInt32();
                     return;
                 }
                 else if (vc == 'F') {
                     int32_t tmp = v->getFieldByIndex(0)->getInt32();
-                    ((jdoubleArray)obj)->getData()[index] = (jdouble)*(jfloat *)&tmp;
+                    ((jdoubleArray)obj)->getData()[index] = (double)__builtin_bit_cast(float, tmp);
                     return;
                 }
                 else if (vc == 'J') {
-                    ((jdoubleArray)obj)->getData()[index] = (jdouble)v->getFieldByIndex(0)->getInt64();
+                    ((jdoubleArray)obj)->getData()[index] = (double)v->getFieldByIndex(0)->getInt64();
                     return;
                 }
                 else if (vc == 'D') {
                     int64_t tmp = v->getFieldByIndex(0)->getInt64();
-                    ((jdoubleArray)obj)->getData()[index] = *(jdouble *)&tmp;
+                    ((jdoubleArray)obj)->getData()[index] = __builtin_bit_cast(double, tmp);
                     return;
                 }
                 else
@@ -371,11 +370,11 @@ jvoid NativeArray_Set(FNIEnv *env, jobject obj, jint index, jobject v) {
             }
             default: { /* long */
                 if (vc == 'B' || vc == 'C' || vc == 'S' || vc == 'I') {
-                    ((jlongArray)obj)->getData()[index] = (jlong)v->getFieldByIndex(0)->getInt32();
+                    ((jlongArray)obj)->getData()[index] = (int64_t)v->getFieldByIndex(0)->getInt32();
                     return;
                 }
                 else if (vc == 'J') {
-                    ((jlongArray)obj)->getData()[index] = (jlong)v->getFieldByIndex(0)->getInt64();
+                    ((jlongArray)obj)->getData()[index] = (int64_t)v->getFieldByIndex(0)->getInt64();
                     return;
                 }
                 else

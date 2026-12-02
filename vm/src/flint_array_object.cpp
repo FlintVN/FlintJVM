@@ -99,7 +99,7 @@ double *JDoubleArray::getData(void) const {
 }
 
 uint32_t JObjectArray::getLength(void) const {
-    return size / sizeof(uint32_t);
+    return size / sizeof(JObject *);
 }
 
 JObject **JObjectArray::getData(void) const {
@@ -107,7 +107,7 @@ JObject **JObjectArray::getData(void) const {
 }
 
 uint32_t JStringArray::getLength(void) const {
-    return size / sizeof(uint32_t);
+    return size / sizeof(JString *);
 }
 
 JString **JStringArray::getData(void) const {

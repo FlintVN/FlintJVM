@@ -15,7 +15,7 @@ public:
     class JClass * const type;  /* NULL if JClass */
 private:
     uint32_t monitorCount;
-    uint32_t ownId;
+    uintptr_t ownId;
 protected:
     uint8_t data[];
 public:

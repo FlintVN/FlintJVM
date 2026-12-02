@@ -77,12 +77,12 @@ void Flint::updateHeapRegion(void *p) {
 }
 
 void Flint::resetHeapRegion(void) {
-    heapStart = (void *)0xFFFFFFFF;
+    heapStart = (void *)UINTPTR_MAX;
     headEnd = (void *)0x00;
 }
 
 bool Flint::isHeapPointer(void *p) {
-    return (((uint32_t)p & 0x03) == 0) && (heapStart <= p) && (p <= headEnd);
+    return (((uintptr_t)p & 0x03) == 0) && (heapStart <= p) && (p <= headEnd);
 }
 
 void *Flint::malloc(FExec *ctx, uint32_t size) {
@@ -99,7 +99,7 @@ void *Flint::malloc(FExec *ctx, uint32_t size) {
             if (excpCls != NULL)
                 ctx->throwNew(excpCls);
             else
-                ctx->excp = (JThrowable *)((uint32_t)outOfMemoryErrorTypeName | 0x01);
+                ctx->excp = (JThrowable *)((uintptr_t)outOfMemoryErrorTypeName | 0x01);
         }
     }
     else {
@@ -121,7 +121,7 @@ void *Flint::realloc(FExec *ctx, void *p, uint32_t size) {
             if (excpCls != NULL)
                 ctx->throwNew(excpCls);
             else
-                ctx->excp = (JThrowable *)((uint32_t)outOfMemoryErrorTypeName | 0x01);
+                ctx->excp = (JThrowable *)((uintptr_t)outOfMemoryErrorTypeName | 0x01);
         }
     }
     else
@@ -535,6 +535,30 @@ JObject *Flint::newMultiArray(FExec *ctx, JClass *type, int32_t *counts, uint8_t
     return array;
 }
 
+JObject *Flint::newMultiArray(FExec *ctx, JClass *type, intptr_t *counts, uint8_t depth) {
+    JObject *array = newArray(ctx, type, *counts);
+    if (array == NULL) return NULL;
+    const char *compTypeName = &type->getTypeName()[1];
+    depth--;
+    if (compTypeName[0] == '[' && depth > 0) {
+        uint32_t length = *counts;
+        JObject **objData = ((JObjectArray *)array)->getData();
+        JClass *compType = Flint::findClass(ctx, compTypeName);
+        if (compType == NULL) { freeObject(array); return NULL; }
+        counts++;
+        for (uint32_t i = 0; i < length; i++) {
+            JObject *tmp = newMultiArray(ctx, compType, counts, depth);
+            if (tmp == NULL) {
+                while (i-- > 0) freeObject(objData[i]);
+                freeObject(array);
+                return NULL;
+            }
+            objData[i] = tmp;
+        }
+    }
+    return array;
+}
+
 JString *Flint::newString(FExec *ctx, const char *utf8) {
     JString *str = (JString *)newObject(ctx, Flint::findClass(ctx, "java/lang/String"));
     if (str == NULL) return NULL;
@@ -664,7 +688,7 @@ ClassLoader *Flint::findLoader(FExec *ctx, const char *clsName, uint16_t length)
                 JClass *excpCls = ctx->getFlint()->findClass(NULL, "java/lang/ClassNotFoundException");
                 if (excpCls == NULL) {
                     alignas(4) static const char *errMsg = "Cannot load java/lang/ClassNotFoundException";
-                    ctx->excp = (JThrowable *)((uint32_t)errMsg | 0x01);
+                    ctx->excp = (JThrowable *)((uintptr_t)errMsg | 0x01);
                 }
                 else
                     ctx->throwNew(excpCls, "%.*s", length, clsName);
@@ -998,7 +1022,7 @@ void Flint::gc(void) {
     execs.forEach([this](FExec *exec) {
         if (exec->ownerThread && (exec->ownerThread->getProtected() & 0x01) == 0)
             markObjectRecursion(exec->ownerThread);
-        if (exec->excp != NULL && ((uint32_t)exec->excp & 0x01) == 0 && (exec->excp->getProtected() & 0x01) == 0)
+        if (exec->excp != NULL && ((uintptr_t)exec->excp & 0x01) == 0 && (exec->excp->getProtected() & 0x01) == 0)
             markObjectRecursion(exec->excp);
         int32_t startSp = exec->startSp;
         int32_t endSp = (exec->sp > exec->peakSp) ? exec->sp : exec->peakSp;
@@ -1235,7 +1259,7 @@ void Flint::objectWait(FExec *ctx, JObject *obj, int64_t millis) {
     if (ctx == NULL) return;
     jthread ownerThread = ctx->getOwnerThread();
 
-    if (obj->monitorCount == 0 || obj->ownId != (uint32_t)ctx || ownerThread->getHandle() != FlintAPI::Thread::getCurrentThread()) {
+    if (obj->monitorCount == 0 || obj->ownId != (uintptr_t)ctx || ownerThread->getHandle() != FlintAPI::Thread::getCurrentThread()) {
         ctx->throwNew(ctx->findClass("java/lang/IllegalMonitorStateException"), "current thread is not owner");
         return;
     }
@@ -1257,8 +1281,8 @@ void Flint::objectWait(FExec *ctx, JObject *obj, int64_t millis) {
 
     if (!ctx->hasTerminateRequest()) {
         while (!ctx->hasTerminateRequest()) {
-            uint32_t expected = 0;
-            if (__atomic_compare_exchange_n(&obj->ownId, &expected, (uint32_t)ctx, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+            uintptr_t expected = 0;
+            if (__atomic_compare_exchange_n(&obj->ownId, &expected, (uintptr_t)ctx, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
                 obj->monitorCount = monitorCountOld;
                 break;
             }
@@ -1274,7 +1298,7 @@ void Flint::objectWait(FExec *ctx, JObject *obj, int64_t millis) {
 
 void Flint::objectNotify(FExec *ctx, JObject *obj) {
     if (ctx == NULL) return;
-    if (obj->monitorCount == 0 || obj->ownId != (uint32_t)ctx) {
+    if (obj->monitorCount == 0 || obj->ownId != (uintptr_t)ctx) {
         ctx->throwNew(ctx->findClass("java/lang/IllegalMonitorStateException"), "current thread is not owner");
         return;
     }
@@ -1293,7 +1317,7 @@ void Flint::objectNotify(FExec *ctx, JObject *obj) {
 
 void Flint::objectNotifyAll(FExec *ctx, JObject *obj) {
     if (ctx == NULL) return;
-    if (obj->monitorCount == 0 || obj->ownId != (uint32_t)ctx) {
+    if (obj->monitorCount == 0 || obj->ownId != (uintptr_t)ctx) {
         ctx->throwNew(ctx->findClass("java/lang/IllegalMonitorStateException"), "current thread is not owner");
         return;
     }

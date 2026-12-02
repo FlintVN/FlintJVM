@@ -1,6 +1,7 @@
 
 #include <string.h>
 #include "flint.h"
+#include "flint_std.h"
 #include "flint_java_class.h"
 #include "flint_native_object.h"
 
@@ -10,7 +11,11 @@ jclass NativeObject_GetClass(FNIEnv *env, jobject obj) {
 
 jint NativeObject_HashCode(FNIEnv *env, jobject obj) {
     (void)env;
+#if ARCH_32BIT
     return (int32_t)obj;
+#else
+    return (int32_t)((uintptr_t)obj ^ ((uintptr_t)obj >> 32));
+#endif
 }
 
 jobject NativeObject_Clone(FNIEnv *env, jobject obj) {

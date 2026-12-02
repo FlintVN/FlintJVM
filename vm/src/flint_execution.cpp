@@ -1,8 +1,8 @@
 
 #include <math.h>
-#include <iostream>
 #include <string.h>
 #include "flint.h"
+#include "flint_std.h"
 #include "flint_opcodes.h"
 #include "flint_execution.h"
 #include "flint_system_api.h"
@@ -14,11 +14,11 @@
 #define GET_STACK_VALUE(_index)             stack[_index]
 #define SET_STACK_VALUE(_index, _value)     stack[_index] = _value
 
-#define STACK_PUSH_I32(_value)              stack[++sp] = _value
+#define STACK_PUSH_I32(_value)              stack[++sp] = (intptr_t)(int32_t)(_value)
 #define STACK_PUSH_I64(_value)              execPushInt64(stack, sp, (_value))
 #define STACK_PUSH_F32(_value)              execPushFloat(stack, sp, (_value))
 #define STACK_PUSH_F64(_value)              execPushDouble(stack, sp, (_value))
-#define STACK_POP_I32()                     stack[sp--]
+#define STACK_POP_I32()                     ((int32_t)stack[sp--])
 #define STACK_POP_I64()                     execPopInt64(stack, sp)
 #define STACK_POP_F32()                     execPopFloat(stack, sp)
 #define STACK_POP_F64()                     execPopDouble(stack, sp)
@@ -26,7 +26,7 @@
 
 #define PUSH_OBJ(o) do {                                        \
     JObject *_pushObj = (JObject *)(o);                         \
-    stack[++sp] = (int32_t)_pushObj;                            \
+    stack[++sp] = (intptr_t)_pushObj;                           \
     peakSp = sp;                                                \
     if (_pushObj && (_pushObj->getProtected() & 0x02))          \
         flint->clearProtLv2(_pushObj);                          \
@@ -40,41 +40,66 @@
 static const void **opcodeLabelsStop = NULL;
 static const void **opcodeLabelsExit = NULL;
 
-static inline __attribute__((always_inline)) void execPushInt64(int32_t *stack, int32_t &sp, int64_t value) {
-    stack[++sp] = (int32_t)(uint32_t)value;
-    stack[++sp] = (int32_t)(uint32_t)((uint64_t)value >> 32);
+static inline __attribute__((always_inline)) void execPushInt64(intptr_t *stack, int32_t &sp, int64_t value) {
+#if ARCH_32BIT
+    stack[++sp] = (intptr_t)(uint32_t)value;
+    stack[++sp] = (intptr_t)(uint32_t)((uint64_t)value >> 32);
+#else
+    stack[++sp] = (intptr_t)value;
+    stack[++sp] = (intptr_t)0;
+#endif
 }
 
-static inline __attribute__((always_inline)) void execPushFloat(int32_t *stack, int32_t &sp, float value) {
-    int32_t tmp;
-    memcpy(&tmp, &value, sizeof(tmp));
-    stack[++sp] = tmp;
+static inline __attribute__((always_inline)) void execPushFloat(intptr_t *stack, int32_t &sp, float value) {
+    stack[++sp] = (intptr_t)__builtin_bit_cast(uint32_t, value);
 }
 
-static inline __attribute__((always_inline)) void execPushDouble(int32_t *stack, int32_t &sp, double value) {
-    int64_t tmp;
-    memcpy(&tmp, &value, sizeof(tmp));
-    execPushInt64(stack, sp, tmp);
+static inline __attribute__((always_inline)) void execPushDouble(intptr_t *stack, int32_t &sp, double value) {
+#if ARCH_32BIT
+    int64_t tmp = __builtin_bit_cast(int64_t, value);
+    stack[++sp] = (intptr_t)(uint32_t)tmp;
+    stack[++sp] = (intptr_t)(uint32_t)((uint64_t)tmp >> 32);
+#else
+    stack[++sp] = __builtin_bit_cast(int64_t, value);
+    stack[++sp] = (intptr_t)0;
+#endif
 }
 
-static inline __attribute__((always_inline)) int64_t execPopInt64(const int32_t *stack, int32_t &sp) {
+static inline __attribute__((always_inline)) int64_t execLoadInt64(const intptr_t *slot) {
+#if ARCH_32BIT
+    return (int64_t)(((uint64_t)(uint32_t)slot[1] << 32) | (uint32_t)slot[0]);
+#else
+    return (int64_t)slot[0];
+#endif
+}
+
+static inline __attribute__((always_inline)) void execStoreInt64(intptr_t *slot, int64_t value) {
+#if ARCH_32BIT
+    slot[0] = (intptr_t)(int32_t)(uint32_t)value;
+    slot[1] = (intptr_t)(int32_t)(uint32_t)((uint64_t)value >> 32);
+#else
+    slot[0] = (intptr_t)value;
+    slot[1] = (intptr_t)0;
+#endif
+}
+
+static inline __attribute__((always_inline)) int64_t execPopInt64(const intptr_t *stack, int32_t &sp) {
+#if ARCH_32BIT
     uint32_t hi = (uint32_t)stack[sp--];
     uint32_t lo = (uint32_t)stack[sp--];
     return (int64_t)(((uint64_t)hi << 32) | lo);
+#else
+    sp--;
+    return (int64_t)stack[sp--];
+#endif
 }
 
-static inline __attribute__((always_inline)) float execPopFloat(const int32_t *stack, int32_t &sp) {
-    float ret;
-    int32_t tmp = stack[sp--];
-    memcpy(&ret, &tmp, sizeof(ret));
-    return ret;
+static inline __attribute__((always_inline)) float execPopFloat(const intptr_t *stack, int32_t &sp) {
+    return __builtin_bit_cast(float, (int32_t)stack[sp--]);
 }
 
-static inline __attribute__((always_inline)) double execPopDouble(const int32_t *stack, int32_t &sp) {
-    double ret;
-    int64_t tmp = execPopInt64(stack, sp);
-    memcpy(&ret, &tmp, sizeof(ret));
-    return ret;
+static inline __attribute__((always_inline)) double execPopDouble(const intptr_t *stack, int32_t &sp) {
+    return __builtin_bit_cast(double, execPopInt64(stack, sp));
 }
 
 jclass FExec::findClass(const char *name, uint16_t length) {
@@ -219,16 +244,15 @@ jint FExec::getIntField(jfieldId fid) {
     return fid->getInt32();
 }
 
-jfloat FExec::getFloatField(jfieldId fid) {
+float FExec::getFloatField(jfieldId fid) {
     if (fid->getFieldInfo()->desc[0] != 'F') {
         InvalidAccessFieldType(this, fid);
         return 0;
     }
-    int32_t ret = fid->getInt32();
-    return *(float *)&ret;
+    return __builtin_bit_cast(float, fid->getInt32());
 }
 
-jlong FExec::getLongField(jfieldId fid) {
+int64_t FExec::getLongField(jfieldId fid) {
     if (fid->getFieldInfo()->desc[0] != 'J') {
         InvalidAccessFieldType(this, fid);
         return 0;
@@ -236,13 +260,12 @@ jlong FExec::getLongField(jfieldId fid) {
     return fid->getInt64();
 }
 
-jdouble FExec::getDoubleField(jfieldId fid) {
+double FExec::getDoubleField(jfieldId fid) {
     if (fid->getFieldInfo()->desc[0] != 'D') {
         InvalidAccessFieldType(this, fid);
         return 0;
     }
-    int64_t ret = fid->getInt64();
-    return *(double *)&ret;
+    return __builtin_bit_cast(double, fid->getInt64());
 }
 
 jobject FExec::getObjField(jfieldId fid) {
@@ -288,21 +311,21 @@ jvoid FExec::setIntField(jfieldId fid, jint val) {
         fid->setInt32(val);
 }
 
-jvoid FExec::setFloatField(jfieldId fid, jfloat val) {
+jvoid FExec::setFloatField(jfieldId fid, float val) {
     if (fid->getFieldInfo()->desc[0] != 'F')
         InvalidAccessFieldType(this, fid);
     else
         fid->setInt32(*(int32_t *)&val);
 }
 
-jvoid FExec::setLongField(jfieldId fid, jlong val) {
+jvoid FExec::setLongField(jfieldId fid, int64_t val) {
     if (fid->getFieldInfo()->desc[0] != 'J')
         InvalidAccessFieldType(this, fid);
     else
         fid->setInt64(val);
 }
 
-jvoid FExec::setDoubleField(jfieldId fid, jdouble val) {
+jvoid FExec::setDoubleField(jfieldId fid, double val) {
     if (fid->getFieldInfo()->desc[0] != 'D')
         InvalidAccessFieldType(this, fid);
     else {
@@ -384,28 +407,28 @@ jint FExec::callIntMethod(jmethodId mtid, ...) {
     return ret;
 }
 
-jlong FExec::callLongMethod(jmethodId mtid, ...) {
+int64_t FExec::callLongMethod(jmethodId mtid, ...) {
     va_list args;
     va_start(args, mtid);
-    jlong ret = vCallMethod(mtid, args);
+    int64_t ret = (int64_t)vCallMethod(mtid, args);
     va_end(args);
     return ret;
 }
 
-jfloat FExec::callFloatMethod(jmethodId mtid, ...) {
+float FExec::callFloatMethod(jmethodId mtid, ...) {
     va_list args;
     va_start(args, mtid);
     uint32_t ret = (uint32_t)vCallMethod(mtid, args);
     va_end(args);
-    return *(float *)&ret;
+    return __builtin_bit_cast(float, ret);
 }
 
-jdouble FExec::callDoubleMethod(jmethodId mtid, ...) {
+double FExec::callDoubleMethod(jmethodId mtid, ...) {
     va_list args;
     va_start(args, mtid);
     uint64_t ret = vCallMethod(mtid, args);
     va_end(args);
-    return *(double *)&ret;
+    return __builtin_bit_cast(double, ret);
 }
 
 jobject FExec::callObjectMethod(jmethodId mtid, ...) {
@@ -422,7 +445,7 @@ jvoid FExec::freeObject(jobject obj) {
     flint->freeObject(obj);
 }
 
-FExec::FExec(Flint *flint, JThread *owner, uint32_t stackSize) : ListNode(), FNIEnv(), flint(flint), stackLength(stackSize / sizeof(int32_t)) {
+FExec::FExec(Flint *flint, JThread *owner, uint32_t stackSize) : ListNode(), FNIEnv(), flint(flint), stackLength(stackSize / sizeof(intptr_t)) {
     this->opcodes = 0;
     this->lr = -1;
     this->sp = -1;
@@ -438,50 +461,42 @@ Flint *FExec::getFlint(void) const {
 }
 
 void FExec::stackPushInt32(int32_t value) {
-    stack[++sp] = value;
+    stack[++sp] = (intptr_t)value;
 }
 
 void FExec::stackPushInt64(int64_t value) {
-    stack[++sp] = ((uint32_t *)&value)[0];
-    stack[++sp] = ((uint32_t *)&value)[1];
+    execPushInt64(stack, sp, value);
 }
 
 void FExec::stackPushFloat(float value) {
-    stack[++sp] = *(uint32_t *)&value;
+    stack[++sp] = (intptr_t)__builtin_bit_cast(uint32_t, value);
 }
 
 void FExec::stackPushDouble(double value) {
-    stack[++sp] = ((uint32_t *)&value)[0];
-    stack[++sp] = ((uint32_t *)&value)[1];
+    execPushDouble(stack, sp, value);
 }
 
 void FExec::stackPushObject(JObject *obj) {
-    stack[++sp] = (int32_t)obj;
+    stack[++sp] = (intptr_t)obj;
     peakSp = sp;
     if (obj && (obj->getProtected() & 0x02))
         flint->clearProtLv2(obj);
 }
 
 int32_t FExec::stackPopInt32(void) {
-    return stack[sp--];
+    return (int32_t)stack[sp--];
 }
 
 int64_t FExec::stackPopInt64(void) {
-    uint64_t ret;
-    ((uint32_t *)&ret)[1] = stack[sp--];
-    ((uint32_t *)&ret)[0] = stack[sp--];
-    return ret;
+    return execPopInt64(stack, sp);
 }
 
 float FExec::stackPopFloat(void) {
-    return *(float *)&stack[sp--];
+    return __builtin_bit_cast(float, (int32_t)stack[sp--]);
 }
 
 double FExec::stackPopDouble(void) {
-    uint64_t ret;
-    ((uint32_t *)&ret)[1] = stack[sp--];
-    ((uint32_t *)&ret)[0] = stack[sp--];
-    return *(double *)&ret;
+    return execPopDouble(stack, sp);
 }
 
 JObject *FExec::stackPopObject(void) {
@@ -532,14 +547,14 @@ bool FExec::readLocal(uint32_t stackIndex, uint32_t localIndex, uint64_t *value)
 
 void FExec::stackPushArgs(uint32_t argc, va_list args) {
     for (uint32_t i = 0; i < argc; i++) {
-        int32_t val = va_arg(args, int32_t);
+        intptr_t val = va_arg(args, intptr_t);
         if (flint->isObject((void *)val)) stackPushObject((JObject *)val);
-        else stackPushInt32(val);
+        else stackPushInt32((int32_t)val);
     }
 }
 
 void FExec::stackSaveContext(void) {
-    stack[++sp] = (int32_t)method;
+    stack[++sp] = (intptr_t)method;
     stack[++sp] = pc;
     stack[++sp] = lr;
     stack[++sp] = startSp;
@@ -551,7 +566,7 @@ void FExec::stackRestoreContext(void) {
     startSp = stackPopInt32();
     lr = stackPopInt32();
     pc = stackPopInt32();
-    method = (MethodInfo *)stackPopInt32();
+    method = (MethodInfo *)stack[sp--];
     code = method->getJavaCode();
     locals = &stack[startSp + 1];
 }
@@ -589,22 +604,22 @@ typedef enum : uint8_t {
     MONITOR_OVERFLOW,
 } MonitorEnterResult;
 
-static inline __attribute__((always_inline)) MonitorEnterResult monitorTryEnter(uint32_t *ownId, uint32_t *count, uint32_t self) {
-    uint32_t owner = __atomic_load_n(ownId, __ATOMIC_RELAXED);
+static inline __attribute__((always_inline)) MonitorEnterResult monitorTryEnter(uintptr_t *ownId, uint32_t *count, uintptr_t self) {
+    uintptr_t owner = __atomic_load_n(ownId, __ATOMIC_RELAXED);
     if (owner == self) {
         if (*count == 0xFFFFFFFF) return MONITOR_OVERFLOW;
         (*count)++;
         return MONITOR_ACQUIRED;
     }
     if (owner != 0) return MONITOR_BUSY;
-    uint32_t expected = 0;
+    uintptr_t expected = 0;
     if (!__atomic_compare_exchange_n(ownId, &expected, self, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
         return MONITOR_BUSY;
     *count = 1;
     return MONITOR_ACQUIRED;
 }
 
-static inline __attribute__((always_inline)) void monitorExit(uint32_t *ownId, uint32_t *count, uint32_t self) {
+static inline __attribute__((always_inline)) void monitorExit(uintptr_t *ownId, uint32_t *count, uintptr_t self) {
     if (__atomic_load_n(ownId, __ATOMIC_RELAXED) != self) return;
     if (*count > 1) {
         (*count)--;
@@ -615,7 +630,7 @@ static inline __attribute__((always_inline)) void monitorExit(uint32_t *ownId, u
 }
 
 bool FExec::lockClass(ClassLoader *cls) {
-    MonitorEnterResult ret = monitorTryEnter(&cls->monitorOwnId, &cls->monitorCount, (uint32_t)this);
+    MonitorEnterResult ret = monitorTryEnter(&cls->monitorOwnId, &cls->monitorCount, (uintptr_t)this);
     if (ret == MONITOR_ACQUIRED) return true;
     if (ret == MONITOR_OVERFLOW)
         FExec::throwNew(flint->findClass(this, "java/lang/IllegalMonitorStateException"));
@@ -623,11 +638,11 @@ bool FExec::lockClass(ClassLoader *cls) {
 }
 
 void FExec::unlockClass(ClassLoader *cls) {
-    monitorExit(&cls->monitorOwnId, &cls->monitorCount, (uint32_t)this);
+    monitorExit(&cls->monitorOwnId, &cls->monitorCount, (uintptr_t)this);
 }
 
 bool FExec::lockObject(JObject *obj) {
-    MonitorEnterResult ret = monitorTryEnter(&obj->ownId, &obj->monitorCount, (uint32_t)this);
+    MonitorEnterResult ret = monitorTryEnter(&obj->ownId, &obj->monitorCount, (uintptr_t)this);
     if (ret == MONITOR_ACQUIRED) return true;
     if (ret == MONITOR_OVERFLOW)
         FExec::throwNew(flint->findClass(this, "java/lang/IllegalMonitorStateException"));
@@ -635,12 +650,12 @@ bool FExec::lockObject(JObject *obj) {
 }
 
 void FExec::unlockObject(JObject *obj) {
-    monitorExit(&obj->ownId, &obj->monitorCount, (uint32_t)this);
+    monitorExit(&obj->ownId, &obj->monitorCount, (uintptr_t)this);
 }
 
 bool FExec::holdsLock(JObject *obj) {
     if (obj == NULL) return false;
-    return __atomic_load_n(&obj->ownId, __ATOMIC_RELAXED) == (uint32_t)this;
+    return __atomic_load_n(&obj->ownId, __ATOMIC_RELAXED) == (uintptr_t)this;
 }
 
 bool FExec::checkInvokeArgs(JObject *obj, MethodInfo *methodInfo) {
@@ -668,7 +683,7 @@ uint64_t FExec::callMethod(MethodInfo *methodInfo, uint8_t argc) {
             FExec::throwNew(flint->findClass(this, "java/lang/StackOverflowError"));
             return 0;
         }
-        int32_t *args = &stack[sp + 1];
+        intptr_t *args = &stack[sp + 1];
         for (int32_t i = argc - 1; i >= 0; i--) {
             args[i + 4] = args[i];
             __asm__ volatile("" ::: "memory"); /* Keep GCC from turning this loop back into a memmove call */
@@ -711,7 +726,7 @@ uint64_t FExec::callMethod(MethodInfo *methodInfo, uint8_t argc) {
 }
 
 template <typename T>
-static T callToNative(FNIEnv *env, T (*nmtptr)(FNIEnv *, ...), int32_t *args, uint8_t argc) {
+static T callToNative(FNIEnv *env, T (*nmtptr)(FNIEnv *, ...), intptr_t *args, uint8_t argc) {
     static constexpr const void *callWithArgs[] = {
         &&args0, &&args1,  &&args2,  &&args3,  &&args4,  &&args5,  &&args6,  &&args7, &&args8,
         &&args9, &&args10, &&args11, &&args12, &&args13, &&args14, &&args15, &&args16, &&args17
@@ -752,7 +767,7 @@ void FExec::invokeNativeMethod(MethodInfo *methodInfo, uint8_t argc) {
             return;
         }
         case 'F': {
-            float val = callToNative(this, (float (*)(FNIEnv *, ...))nmtptr, &stack[sp - argc + 1], argc);
+            float val = callToNative(this, (jfloat (*)(FNIEnv *, ...))nmtptr, &stack[sp - argc + 1], argc);
             sp = sp - argc;
             if (excp != NULL) return;
             stackPushFloat(val);
@@ -760,7 +775,7 @@ void FExec::invokeNativeMethod(MethodInfo *methodInfo, uint8_t argc) {
             return;
         }
         case 'J': {
-            int64_t val = callToNative(this, (int64_t (*)(FNIEnv *, ...))nmtptr, &stack[sp - argc + 1], argc);
+            int64_t val = callToNative(this, (jlong (*)(FNIEnv *, ...))nmtptr, &stack[sp - argc + 1], argc);
             sp = sp - argc;
             if (excp != NULL) return;
             stackPushInt64(val);
@@ -768,7 +783,7 @@ void FExec::invokeNativeMethod(MethodInfo *methodInfo, uint8_t argc) {
             return;
         }
         case 'D': {
-            double val = callToNative(this, (double (*)(FNIEnv *, ...))nmtptr, &stack[sp - argc + 1], argc);
+            double val = callToNative(this, (jdouble (*)(FNIEnv *, ...))nmtptr, &stack[sp - argc + 1], argc);
             sp = sp - argc;
             if (excp != NULL) return;
             stackPushDouble(val);
@@ -805,7 +820,7 @@ void FExec::invoke(MethodInfo *methodInfo, uint8_t argc) {
         sp -= argc;
         if ((sp + methodInfo->getJavaFrameSize()) >= stackLength)
             return FExec::throwNew(flint->findClass(this, "java/lang/StackOverflowError"));
-        int32_t *args = &stack[sp + 1];
+        intptr_t *args = &stack[sp + 1];
         for (int32_t i = argc - 1; i >= 0; i--) {
             args[i + 4] = args[i];
             __asm__ volatile("" ::: "memory"); /* Keep GCC from turning this loop back into a memmove call */
@@ -996,7 +1011,7 @@ void FExec::exec(bool initOpcodeLabels) {
     const uint8_t *code;
     const uint8_t *ip;
     int32_t sp;
-    int32_t *locals;
+    intptr_t *locals;
     LOAD_STATE();
 
     if (method->loader->getStaticInitStatus() == UNINITIALIZED) {
@@ -1215,27 +1230,27 @@ void FExec::exec(bool initOpcodeLabels) {
         goto *opcodes[*ip];
     op_lload:
     op_dload:
-        STACK_PUSH_I64(*(int64_t *)&locals[ip[1]]);
+        STACK_PUSH_I64(execLoadInt64(&locals[ip[1]]));
         ip += 2;
         goto *opcodes[*ip];
     op_lload_0:
     op_dload_0:
-        STACK_PUSH_I64(*(int64_t *)&locals[0]);
+        STACK_PUSH_I64(execLoadInt64(&locals[0]));
         ip++;
         goto *opcodes[*ip];
     op_lload_1:
     op_dload_1:
-        STACK_PUSH_I64(*(int64_t *)&locals[1]);
+        STACK_PUSH_I64(execLoadInt64(&locals[1]));
         ip++;
         goto *opcodes[*ip];
     op_lload_2:
     op_dload_2:
-        STACK_PUSH_I64(*(int64_t *)&locals[2]);
+        STACK_PUSH_I64(execLoadInt64(&locals[2]));
         ip++;
         goto *opcodes[*ip];
     op_lload_3:
     op_dload_3:
-        STACK_PUSH_I64(*(int64_t *)&locals[3]);
+        STACK_PUSH_I64(execLoadInt64(&locals[3]));
         ip++;
         goto *opcodes[*ip];
     op_aload:
@@ -1293,9 +1308,9 @@ void FExec::exec(bool initOpcodeLabels) {
         JObject *obj = STACK_POP_OBJ();
         if (obj == NULL)
             goto load_null_array_excp;
-        else if (index < 0 || index >= (obj->size / sizeof(int32_t))) {
+        else if (index < 0 || index >= (int32_t)(obj->size / sizeof(JObject *))) {
             JClass *excpCls = flint->findClass(this, "java/lang/ArrayIndexOutOfBoundsException");
-            THROW_NEW(excpCls, "Index %d out of bounds for length %d", index, (obj->size / sizeof(int32_t)));
+            THROW_NEW(excpCls, "Index %d out of bounds for length %d", index, (int32_t)(obj->size / sizeof(JObject *)));
             goto exception_handler;
         }
         PUSH_OBJ(((JObject **)obj->data)[index]);
@@ -1354,13 +1369,13 @@ void FExec::exec(bool initOpcodeLabels) {
     op_lstore:
     op_dstore: {
         uint32_t index = ip[1];
-        *(uint64_t *)&locals[index] = STACK_POP_I64();
+        execStoreInt64(&locals[index], STACK_POP_I64());
         ip += 2;
         goto *opcodes[*ip];
     }
     op_astore: {
         uint32_t index = ip[1];
-        locals[index] = STACK_POP_I32();
+        locals[index] = (intptr_t)STACK_POP_OBJ();
         ip += 2;
         goto *opcodes[*ip];
     }
@@ -1390,62 +1405,76 @@ void FExec::exec(bool initOpcodeLabels) {
     }
     op_lstore_0:
     op_dstore_0: {
-        *(uint64_t *)&locals[0] = STACK_POP_I64();
+        execStoreInt64(&locals[0], STACK_POP_I64());
         ip++;
         goto *opcodes[*ip];
     }
     op_lstore_1:
     op_dstore_1: {
-        *(uint64_t *)&locals[1] = STACK_POP_I64();
+        execStoreInt64(&locals[1], STACK_POP_I64());
         ip++;
         goto *opcodes[*ip];
     }
     op_lstore_2:
     op_dstore_2: {
-        *(uint64_t *)&locals[2] = STACK_POP_I64();
+        execStoreInt64(&locals[2], STACK_POP_I64());
         ip++;
         goto *opcodes[*ip];
     }
     op_lstore_3:
     op_dstore_3: {
-        *(uint64_t *)&locals[3] = STACK_POP_I64();
+        execStoreInt64(&locals[3], STACK_POP_I64());
         ip++;
         goto *opcodes[*ip];
     }
     op_astore_0: {
-        locals[0] = STACK_POP_I32();
+        locals[0] = (intptr_t)STACK_POP_OBJ();
         ip++;
         goto *opcodes[*ip];
     }
     op_astore_1: {
-        locals[1] = STACK_POP_I32();
+        locals[1] = (intptr_t)STACK_POP_OBJ();
         ip++;
         goto *opcodes[*ip];
     }
     op_astore_2: {
-        locals[2] = STACK_POP_I32();
+        locals[2] = (intptr_t)STACK_POP_OBJ();
         ip++;
         goto *opcodes[*ip];
     }
     op_astore_3: {
-        locals[3] = STACK_POP_I32();
+        locals[3] = (intptr_t)STACK_POP_OBJ();
         ip++;
         goto *opcodes[*ip];
     }
     op_iastore:
-    op_fastore:
-    op_aastore: {
+    op_fastore: {
         int32_t value = STACK_POP_I32();
         int32_t index = STACK_POP_I32();
         JObject *obj = STACK_POP_OBJ();
         if (obj == NULL)
             goto store_null_array_excp;
-        else if ((index < 0) || (index >= (obj->size / sizeof(int32_t)))) {
+        else if ((index < 0) || (index >= (int32_t)(obj->size / sizeof(int32_t)))) {
             JClass *excpCls = flint->findClass(this, "java/lang/ArrayIndexOutOfBoundsException");
-            THROW_NEW(excpCls, "Index %d out of bounds for length %d", index, (obj->size / sizeof(int32_t)));
+            THROW_NEW(excpCls, "Index %d out of bounds for length %d", index, (int32_t)(obj->size / sizeof(int32_t)));
             goto exception_handler;
         }
         ((int32_t *)obj->data)[index] = value;
+        ip++;
+        goto *opcodes[*ip];
+    }
+    op_aastore: {
+        JObject *value = STACK_POP_OBJ();
+        int32_t index = STACK_POP_I32();
+        JObject *obj = STACK_POP_OBJ();
+        if (obj == NULL)
+            goto store_null_array_excp;
+        else if ((index < 0) || (index >= (int32_t)(obj->size / sizeof(JObject *)))) {
+            JClass *excpCls = flint->findClass(this, "java/lang/ArrayIndexOutOfBoundsException");
+            THROW_NEW(excpCls, "Index %d out of bounds for length %d", index, (int32_t)(obj->size / sizeof(JObject *)));
+            goto exception_handler;
+        }
+        ((JObject **)obj->data)[index] = value;
         ip++;
         goto *opcodes[*ip];
     }
@@ -1505,16 +1534,16 @@ void FExec::exec(bool initOpcodeLabels) {
         ip++;
         goto *opcodes[*ip];
     op_dup: {
-        int32_t value = GET_STACK_VALUE(sp);
-        STACK_PUSH_I32(value);
+        intptr_t value = GET_STACK_VALUE(sp);
+        stack[++sp] = value;
         peakSp = sp;
         ip++;
         goto *opcodes[*ip];
     }
     op_dup_x1: {
-        int32_t value2 = GET_STACK_VALUE(sp - 1);
-        int32_t value1 = GET_STACK_VALUE(sp - 0);
-        STACK_PUSH_I32(value1);
+        intptr_t value2 = GET_STACK_VALUE(sp - 1);
+        intptr_t value1 = GET_STACK_VALUE(sp - 0);
+        stack[++sp] = value1;
         peakSp = sp;
         SET_STACK_VALUE(sp - 1, value2);
         SET_STACK_VALUE(sp - 2, value1);
@@ -1522,10 +1551,10 @@ void FExec::exec(bool initOpcodeLabels) {
         goto *opcodes[*ip];
     }
     op_dup_x2: {
-        int32_t value3 = GET_STACK_VALUE(sp - 2);
-        int32_t value2 = GET_STACK_VALUE(sp - 1);
-        int32_t value1 = GET_STACK_VALUE(sp - 0);
-        STACK_PUSH_I32(value1);
+        intptr_t value3 = GET_STACK_VALUE(sp - 2);
+        intptr_t value2 = GET_STACK_VALUE(sp - 1);
+        intptr_t value1 = GET_STACK_VALUE(sp - 0);
+        stack[++sp] = value1;
         peakSp = sp;
         SET_STACK_VALUE(sp - 1, value2);
         SET_STACK_VALUE(sp - 2, value3);
@@ -1534,20 +1563,20 @@ void FExec::exec(bool initOpcodeLabels) {
         goto *opcodes[*ip];
     }
     op_dup2: {
-        int32_t value2 = GET_STACK_VALUE(sp - 1);
-        int32_t value1 = GET_STACK_VALUE(sp - 0);
-        STACK_PUSH_I32(value2);
-        STACK_PUSH_I32(value1);
+        intptr_t value2 = GET_STACK_VALUE(sp - 1);
+        intptr_t value1 = GET_STACK_VALUE(sp - 0);
+        stack[++sp] = value2;
+        stack[++sp] = value1;
         peakSp = sp;
         ip++;
         goto *opcodes[*ip];
     }
     op_dup2_x1: {
-        int32_t value3 = GET_STACK_VALUE(sp - 2);
-        int32_t value2 = GET_STACK_VALUE(sp - 1);
-        int32_t value1 = GET_STACK_VALUE(sp - 0);
-        STACK_PUSH_I32(value2);
-        STACK_PUSH_I32(value1);
+        intptr_t value3 = GET_STACK_VALUE(sp - 2);
+        intptr_t value2 = GET_STACK_VALUE(sp - 1);
+        intptr_t value1 = GET_STACK_VALUE(sp - 0);
+        stack[++sp] = value2;
+        stack[++sp] = value1;
         peakSp = sp;
         SET_STACK_VALUE(sp - 2, value3);
         SET_STACK_VALUE(sp - 3, value1);
@@ -1556,12 +1585,12 @@ void FExec::exec(bool initOpcodeLabels) {
         goto *opcodes[*ip];
     }
     op_dup2_x2: {
-        int32_t value4 = GET_STACK_VALUE(sp - 3);
-        int32_t value3 = GET_STACK_VALUE(sp - 2);
-        int32_t value2 = GET_STACK_VALUE(sp - 1);
-        int32_t value1 = GET_STACK_VALUE(sp - 0);
-        STACK_PUSH_I32(value2);
-        STACK_PUSH_I32(value1);
+        intptr_t value4 = GET_STACK_VALUE(sp - 3);
+        intptr_t value3 = GET_STACK_VALUE(sp - 2);
+        intptr_t value2 = GET_STACK_VALUE(sp - 1);
+        intptr_t value1 = GET_STACK_VALUE(sp - 0);
+        stack[++sp] = value2;
+        stack[++sp] = value1;
         peakSp = sp;
         SET_STACK_VALUE(sp - 2, value3);
         SET_STACK_VALUE(sp - 3, value4);
@@ -1571,12 +1600,12 @@ void FExec::exec(bool initOpcodeLabels) {
         goto *opcodes[*ip];
     }
     op_swap: {
-        int32_t value2 = GET_STACK_VALUE(sp - 1);
-        int32_t value1 = GET_STACK_VALUE(sp - 0);
+        intptr_t value2 = GET_STACK_VALUE(sp - 1);
+        intptr_t value1 = GET_STACK_VALUE(sp - 0);
         /* value1 may hold an object pointer. During the swap operation, the reference could temporarily
          * disappear from the stack, creating a risk that the garbage collector may reclaim the object.
          * To prevent this, value1 is pushed onto the stack as a temporary root before the swap is performed. */
-        STACK_PUSH_I32(value1);
+        stack[++sp] = value1;
         peakSp = sp;
         SET_STACK_VALUE(sp - 1, value2);
         SET_STACK_VALUE(sp - 2, value1);
@@ -1733,7 +1762,7 @@ void FExec::exec(bool initOpcodeLabels) {
         goto *opcodes[*ip];
     }
     op_ineg:
-        stack[sp] = -stack[sp];
+        stack[sp] = (int32_t)(0u - (uint32_t)stack[sp]);
         ip++;
         goto *opcodes[*ip];
     op_lneg:
@@ -1833,7 +1862,7 @@ void FExec::exec(bool initOpcodeLabels) {
         goto *opcodes[*ip];
     }
     op_iinc:
-        locals[ip[1]] += (int8_t)ip[2];
+        locals[ip[1]] = (int32_t)((uint32_t)locals[ip[1]] + (uint32_t)(int8_t)ip[2]);
         ip += 3;
         goto *opcodes[*ip];
     op_i2l:
@@ -1863,7 +1892,7 @@ void FExec::exec(bool initOpcodeLabels) {
         ip++;
         goto *opcodes[*ip];
     op_f2i:
-        stack[sp] = *(float *)&stack[sp];
+        stack[sp] = (intptr_t)(int32_t)__builtin_bit_cast(float, (int32_t)stack[sp]);
         ip++;
         goto *opcodes[*ip];
     op_f2l:
@@ -1955,17 +1984,27 @@ void FExec::exec(bool initOpcodeLabels) {
     op_ifle:
         ip += (STACK_POP_I32() <= 0) ? ARRAY_TO_INT16(&ip[1]) : 3;
         goto *opcodes[*ip];
-    op_if_icmpeq:
-    op_if_acmpeq: {
+    op_if_icmpeq: {
         int32_t value2 = STACK_POP_I32();
         int32_t value1 = STACK_POP_I32();
         ip += (value1 == value2) ? ARRAY_TO_INT16(&ip[1]) : 3;
         goto *opcodes[*ip];
     }
-    op_if_icmpne:
-    op_if_acmpne: {
+    op_if_acmpeq: {
+        JObject *value2 = STACK_POP_OBJ();
+        JObject *value1 = STACK_POP_OBJ();
+        ip += (value1 == value2) ? ARRAY_TO_INT16(&ip[1]) : 3;
+        goto *opcodes[*ip];
+    }
+    op_if_icmpne: {
         int32_t value2 = STACK_POP_I32();
         int32_t value1 = STACK_POP_I32();
+        ip += (value1 != value2) ? ARRAY_TO_INT16(&ip[1]) : 3;
+        goto *opcodes[*ip];
+    }
+    op_if_acmpne: {
+        JObject *value2 = STACK_POP_OBJ();
+        JObject *value1 = STACK_POP_OBJ();
         ip += (value1 != value2) ? ARRAY_TO_INT16(&ip[1]) : 3;
         goto *opcodes[*ip];
     }
@@ -2071,11 +2110,11 @@ void FExec::exec(bool initOpcodeLabels) {
         goto *opcodes[*ip];
     }
     op_areturn: {
-        int32_t retVal = (int32_t)STACK_POP_OBJ();
+        JObject *retVal = STACK_POP_OBJ();
         SYNC_STATE();
         restoreContext();
         LOAD_STATE();
-        PUSH_OBJ((JObject *)retVal);
+        PUSH_OBJ(retVal);
         ip = code + lr;
         goto *opcodes[*ip];
     }
@@ -2097,7 +2136,7 @@ void FExec::exec(bool initOpcodeLabels) {
             constField->loader = clsLoader;
         }
         StaticInitStatus initStatus = clsLoader->getStaticInitStatus();
-        if (initStatus == INITIALIZED || (initStatus == INITIALIZING && clsLoader->monitorOwnId == (uint32_t)this)) {
+        if (initStatus == INITIALIZED || (initStatus == INITIALIZING && clsLoader->monitorOwnId == (uintptr_t)this)) {
             FieldValue *fieldValue = clsLoader->getStaticField(this, constField);
             if (fieldValue == NULL) goto exception_handler;
             switch (constField->nameAndType->desc[0]) {
@@ -2145,7 +2184,7 @@ void FExec::exec(bool initOpcodeLabels) {
             constField->loader = clsLoader;
         }
         StaticInitStatus initStatus = clsLoader->getStaticInitStatus();
-        if (initStatus == INITIALIZED || (initStatus == INITIALIZING && clsLoader->monitorOwnId == (uint32_t)this)) {
+        if (initStatus == INITIALIZED || (initStatus == INITIALIZING && clsLoader->monitorOwnId == (uintptr_t)this)) {
             FieldValue *fieldValue = clsLoader->getStaticField(this, constField);
             if (fieldValue == NULL) goto exception_handler;
             switch (constField->nameAndType->desc[0]) {
@@ -2405,7 +2444,7 @@ void FExec::exec(bool initOpcodeLabels) {
         int32_t traceStartSp = startSp;
         MethodInfo *traceMethod = method;
         JObject *obj = excp;
-        if (((uint32_t)obj & 0x01) != 0) EXEC_RETURN(); /* Is a fatal error, not a throwable, Cannot be handled */
+        if (((uintptr_t)obj & 0x01) != 0) EXEC_RETURN(); /* Is a fatal error, not a throwable, Cannot be handled */
         if (dbg && dbg->exceptionIsEnabled())
             dbg->caughtException(this);
         while (1) {
@@ -2513,7 +2552,7 @@ void FExec::exec(bool initOpcodeLabels) {
         switch ((FlintOpCode)ip[1]) {
             case OP_IINC: {
                 uint16_t index = ARRAY_TO_INT16(&ip[2]);
-                locals[index] += ARRAY_TO_INT16(&ip[4]);
+                locals[index] = (int32_t)((uint32_t)locals[index] + (uint32_t)(int16_t)ARRAY_TO_INT16(&ip[4]));
                 ip += 6;
                 goto *opcodes[*ip];
             }
@@ -2533,7 +2572,7 @@ void FExec::exec(bool initOpcodeLabels) {
             case OP_LLOAD:
             case OP_DLOAD: {
                 uint16_t index = ARRAY_TO_INT16(&ip[2]);
-                STACK_PUSH_I64(*(int64_t *)&locals[index]);
+                STACK_PUSH_I64(execLoadInt64(&locals[index]));
                 ip += 4;
                 goto *opcodes[*ip];
             }
@@ -2553,7 +2592,7 @@ void FExec::exec(bool initOpcodeLabels) {
             case OP_LSTORE:
             case OP_DSTORE: {
                 uint16_t index = ARRAY_TO_INT16(&ip[2]);
-                *(uint64_t *)&locals[index] = STACK_POP_I64();
+                execStoreInt64(&locals[index], STACK_POP_I64());
                 ip += 4;
                 goto *opcodes[*ip];
             }
@@ -2641,7 +2680,7 @@ void FExec::runTask(FExec *exec) {
     Flint *flint = exec->getFlint();
     exec->exec(true);
     if (exec->excp != NULL) {
-        if (((uint32_t)exec->excp & 0x01) == 0) { /* Is throwable object */
+        if (((uintptr_t)exec->excp & 0x01) == 0) { /* Is throwable object */
             JString *str = exec->excp->getDetailMessage();
             if (str != NULL) {
                 flint->print(exec->excp->getTypeName());
@@ -2652,7 +2691,7 @@ void FExec::runTask(FExec *exec) {
                 flint->println(exec->excp->getTypeName());
         }
         else {  /* Is not throwable object, it is error message */
-            const char *msg = (char *)((uint32_t)exec->excp & 0xFFFFFFFC);
+            const char *msg = (char *)((uintptr_t)exec->excp & ~(uintptr_t)0x03);
             flint->println(msg);
         }
         flint->terminateRequest();
@@ -2704,18 +2743,18 @@ void FExec::throwNew(JClass *cls, const char *msg, ...) {
 
 void FExec::vThrowNew(JClass *cls, const char *msg, va_list args) {
     if (cls == NULL) return;
-    if (((uint32_t)excp & 0x01) != 0) return; /* There was a previous fatal error. */
+    if (((uintptr_t)excp & 0x01) != 0) return; /* There was a previous fatal error. */
     JThrowable *obj = (JThrowable *)flint->newObject(NULL, cls);
     if (obj == NULL) {
         alignas(4) static const char err[] = "Cannot create Throwable object";
-        excp = (JThrowable *)((uint32_t)err | 0x01);
+        excp = (JThrowable *)((uintptr_t)err | 0x01);
         return;
     }
     if (msg != NULL) {
         JString *str = flint->newAscii(NULL, msg, args);
         if (str == NULL) {
             alignas(4) static const char err[] = "Cannot create java/lang/String object";
-            excp = (JThrowable *)((uint32_t)err | 0x01);
+            excp = (JThrowable *)((uintptr_t)err | 0x01);
             flint->freeObject(obj);
             return;
         }

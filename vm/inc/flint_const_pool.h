@@ -25,7 +25,7 @@ typedef enum : uint8_t {
 class ConstPool {
 public:
     const ConstPoolTag tag;
-    const uint32_t value;
+    const uintptr_t value;
 private:
     ConstPool(void) = delete;
     ConstPool(const ConstPool &) = delete;
