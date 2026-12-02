@@ -9,12 +9,12 @@
 #define J_SYNC          4
 #define J_DSYNC         8
 
-static jint getFd(FNIEnv *env, jobject obj) {
+static uintptr_t getFd(FNIEnv *env, jobject obj) {
     jobject fdObj = obj->getFieldByIndex(0)->getObj();
-    jint fd = fdObj->getFieldByIndex(0)->getInt32();
+    int64_t fd = fdObj->getFieldByIndex(0)->getInt64();
     if (fd == -1)
         env->throwNew(env->findClass("java/io/IOException"), "Stream closed");
-    return fd;
+    return (uintptr_t)fd;
 }
 
 static jint getMode(jobject obj) {
@@ -22,7 +22,7 @@ static jint getMode(jobject obj) {
 }
 
 static bool readBytes(FNIEnv *env, jobject obj, void *buf, uint32_t size, uint32_t *br) {
-    jint fd = getFd(env, obj);
+    uintptr_t fd = getFd(env, obj);
     if (fd == -1) return false;
     void *handle = ((Hook *)fd)->getHandle();
     auto result = FlintAPI::IO::fread((FlintAPI::IO::FileHandle)handle, buf, size, br);
@@ -34,7 +34,7 @@ static bool readBytes(FNIEnv *env, jobject obj, void *buf, uint32_t size, uint32
 }
 
 static bool writeBytes(FNIEnv *env, jobject obj, void *buf, uint32_t size, uint32_t *bw) {
-    jint fd = getFd(env, obj);
+    uintptr_t fd = getFd(env, obj);
     if (fd == -1) return false;
     void *handle = ((Hook *)fd)->getHandle();
     auto result = FlintAPI::IO::fwrite((FlintAPI::IO::FileHandle)handle, buf, size, bw);
@@ -56,7 +56,7 @@ static bool writeBytes(FNIEnv *env, jobject obj, void *buf, uint32_t size, uint3
 jvoid NativeRandomAccessFile_Open(FNIEnv *env, jobject obj, jstring name, jint mode) {
     char buff[FILE_NAME_BUFF_SIZE];
     jobject fdObj = obj->getFieldByIndex(0)->getObj();
-    jint fd = fdObj->getFieldByIndex(0)->getInt32();
+    uintptr_t fd = fdObj->getFieldByIndex(0)->getInt64();
     Flint *flint = ((FExec *)env)->getFlint();
     if (flint->resolvePath(name->getAscii(), name->getLength(), buff, sizeof(buff)) == -1) {
         jclass excpCls = env->findClass("java/lang/IllegalArgumentException");
@@ -78,7 +78,7 @@ jvoid NativeRandomAccessFile_Open(FNIEnv *env, jobject obj, jstring name, jint m
             env->throwNew(env->findClass("java/io/FileNotFoundException"), "Stream opening failed");
         }
         else
-            fdObj->getFieldByIndex(0)->setInt32((int32_t)hook);
+            fdObj->getFieldByIndex(0)->setInt64((int64_t)hook);
     }
     flint->unlock();
 }
@@ -111,7 +111,7 @@ jvoid NativeRandomAccessFile_WriteBytes(FNIEnv *env, jobject obj, jbyteArray b, 
 }
 
 jlong NativeRandomAccessFile_GetFilePointer(FNIEnv *env, jobject obj) {
-    jint fd = getFd(env, obj);
+    uintptr_t fd = getFd(env, obj);
     if (fd == -1) return 0;
     void *handle = ((Hook *)fd)->getHandle();
     return FlintAPI::IO::ftell((FlintAPI::IO::FileHandle)handle);
@@ -122,7 +122,7 @@ jvoid NativeRandomAccessFile_Seek(FNIEnv *env, jobject obj, jlong pos) {
         return env->throwNew(env->findClass("java/io/IOException"), "Negative seek offset");
     else if (pos > 0xFFFFFFFFUL)
         return env->throwNew(env->findClass("java/io/IOException"), "The seek offset is too large");
-    jint fd = getFd(env, obj);
+    uintptr_t fd = getFd(env, obj);
     if (fd == -1) return;
     void *handle = ((Hook *)fd)->getHandle();
     auto result = FlintAPI::IO::fseek((FlintAPI::IO::FileHandle)handle, (uint32_t)pos);
@@ -131,7 +131,7 @@ jvoid NativeRandomAccessFile_Seek(FNIEnv *env, jobject obj, jlong pos) {
 }
 
 jlong NativeRandomAccessFile_Length(FNIEnv *env, jobject obj) {
-    jint fd = getFd(env, obj);
+    uintptr_t fd = getFd(env, obj);
     if (fd == -1) return 0;
     void *handle = ((Hook *)fd)->getHandle();
     return FlintAPI::IO::fsize((FlintAPI::IO::FileHandle)handle);
@@ -142,7 +142,7 @@ jvoid NativeRandomAccessFile_SetLength(FNIEnv *env, jobject obj, jlong newLength
         return env->throwNew(env->findClass("java/io/IOException"), "Negative newLength");
     else if (newLength > 0xFFFFFFFFUL)
         return env->throwNew(env->findClass("java/io/IOException"), "The newLength is too large");
-    jint fd = getFd(env, obj);
+    uintptr_t fd = getFd(env, obj);
     if (fd == -1) return;
     void *handle = ((Hook *)fd)->getHandle();
     auto result = FlintAPI::IO::ftruncate((FlintAPI::IO::FileHandle)handle, (uint32_t)newLength);
@@ -154,13 +154,13 @@ jvoid NativeRandomAccessFile_Close(FNIEnv *env, jobject obj) {
     Flint *flint = ((FExec *)env)->getFlint();
     flint->lock();
     jobject fdObj = obj->getFieldByIndex(0)->getObj();
-    jint fd = fdObj->getFieldByIndex(0)->getInt32();
+    uintptr_t fd = fdObj->getFieldByIndex(0)->getInt64();
     if (fd != -1) {
         if (!(0 <= fd && fd <= 2)) {
             void *handle = ((Hook *)fd)->getHandle();
             if (FlintAPI::IO::fclose((FlintAPI::IO::FileHandle)handle) == FlintAPI::IO::FILE_RESULT_OK) {
                 flint->removeShutdownHook((Hook *)fd);
-                fdObj->getFieldByIndex(0)->setInt32(-1);
+                fdObj->getFieldByIndex(0)->setInt64(-1);
             }
             else
                 env->throwNew(env->findClass("java/io/IOException"), "Stream closing failed");

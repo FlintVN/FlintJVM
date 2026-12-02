@@ -74,6 +74,9 @@ uint8_t JClass::componentSize() const {
         case 'J':
         case 'D':
             return 8;
+        case 'L':
+        case '[':
+            return sizeof(JObject *);
         default:
             return 4;
     }

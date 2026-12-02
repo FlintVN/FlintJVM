@@ -25,11 +25,11 @@ private:
     int32_t sp;
     int32_t startSp;
     int32_t peakSp;
-    int32_t *locals;
+    intptr_t *locals;
     JThread *ownerThread;
     JThrowable *excp;
     JObject *waitingObj;
-    int32_t stack[];
+    intptr_t stack[];
 
     void stackPushInt32(int32_t value);
     void stackPushInt64(int64_t value);
@@ -114,9 +114,9 @@ public:
     jchar getCharField(jfieldId fid) __attribute__((used));
     jshort getShortField(jfieldId fid) __attribute__((used));
     jint getIntField(jfieldId fid) __attribute__((used));
-    jfloat getFloatField(jfieldId fid) __attribute__((used));
-    jlong getLongField(jfieldId fid) __attribute__((used));
-    jdouble getDoubleField(jfieldId fid) __attribute__((used));
+    float getFloatField(jfieldId fid) __attribute__((used));
+    int64_t getLongField(jfieldId fid) __attribute__((used));
+    double getDoubleField(jfieldId fid) __attribute__((used));
     jobject getObjField(jfieldId fid) __attribute__((used));
 
     jvoid setBoolField(jfieldId fid, jbool val) __attribute__((used));
@@ -124,9 +124,9 @@ public:
     jvoid setCharField(jfieldId fid, jchar val) __attribute__((used));
     jvoid setShortField(jfieldId fid, jshort val) __attribute__((used));
     jvoid setIntField(jfieldId fid, jint val) __attribute__((used));
-    jvoid setFloatField(jfieldId fid, jfloat val) __attribute__((used));
-    jvoid setLongField(jfieldId fid, jlong val) __attribute__((used));
-    jvoid setDoubleField(jfieldId fid, jdouble val) __attribute__((used));
+    jvoid setFloatField(jfieldId fid, float val) __attribute__((used));
+    jvoid setLongField(jfieldId fid, int64_t val) __attribute__((used));
+    jvoid setDoubleField(jfieldId fid, double val) __attribute__((used));
     jvoid setObjField(jfieldId fid, jobject obj) __attribute__((used));
 
     jmethodId getMethodId(jclass cls, const char *name, const char *sig) __attribute__((used));
@@ -138,9 +138,9 @@ public:
     jchar callCharMethod(jmethodId mtid, ...) __attribute__((used));
     jshort callShortMethod(jmethodId mtid, ...) __attribute__((used));
     jint callIntMethod(jmethodId mtid, ...) __attribute__((used));
-    jlong callLongMethod(jmethodId mtid, ...) __attribute__((used));
-    jfloat callFloatMethod(jmethodId mtid, ...) __attribute__((used));
-    jdouble callDoubleMethod(jmethodId mtid, ...) __attribute__((used));
+    int64_t callLongMethod(jmethodId mtid, ...) __attribute__((used));
+    float callFloatMethod(jmethodId mtid, ...) __attribute__((used));
+    double callDoubleMethod(jmethodId mtid, ...) __attribute__((used));
     jobject callObjectMethod(jmethodId mtid, ...) __attribute__((used));
 
     jbool hasTerminateRequest(void) __attribute__((used));

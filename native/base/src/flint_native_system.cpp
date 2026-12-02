@@ -1,6 +1,7 @@
 
 #include <string.h>
 #include "flint.h"
+#include "flint_std.h"
 #include "flint_common.h"
 #include "flint_java_class.h"
 #include "flint_system_api.h"
@@ -145,7 +146,11 @@ jvoid NativeSystem_Arraycopy(FNIEnv *env, jobject src, jint srcPos, jobject dest
 
 jint NativeSystem_IdentityHashCode(FNIEnv *env, jobject obj) {
     (void)env;
+#if ARCH_32BIT
     return (int32_t)obj;
+#else
+    return (int32_t)((uintptr_t)obj ^ ((uintptr_t)obj >> 32));
+#endif
 }
 
 jstring NativeSystem_GetProperty(FNIEnv *env, jstring key) {

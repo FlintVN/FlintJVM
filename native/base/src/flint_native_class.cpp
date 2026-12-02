@@ -316,7 +316,7 @@ jobjectArray NativeClass_GetDeclaredMethods0(FNIEnv *env, jclass cls) {
                 etypes->clearProtected();
                 break;
             }
-            env->setIntField(env->getFieldId(method, "entry"), (int32_t)methodInfo);
+            env->setLongField(env->getFieldId(method, "entry"), (int64_t)methodInfo);
 
             array->getData()[aidx++] = method;
             isOk = true;
@@ -363,7 +363,7 @@ jobjectArray NativeClass_GetDeclaredConstructors0(FNIEnv *env, jclass cls) {
                 etypes->clearProtected();
                 break;
             }
-            env->setIntField(env->getFieldId(ctor, "entry"), (int32_t)methodInfo);
+            env->setLongField(env->getFieldId(ctor, "entry"), (int64_t)methodInfo);
 
             array->getData()[aidx++] = ctor;
             isOk = true;

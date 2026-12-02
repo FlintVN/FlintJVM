@@ -8,7 +8,7 @@
 #include "flint_native_interface.h"
 
 #define NATIVE_CLASS(name, methods)         NativeClass(name, methods, LENGTH(methods))
-#define NATIVE_METHOD(name, desc, method)   NativeMethod(name, desc, (uint32_t)method)
+#define NATIVE_METHOD(name, desc, method)   NativeMethod(name, desc, (uintptr_t)method)
 
 typedef void (*JNMPtr)(FNIEnv *env, ...);
 
@@ -22,9 +22,9 @@ public:
         };
         ConstNameAndType nameAndType;
     };
-    const uint32_t methodPtr;
+    const uintptr_t methodPtr;
 
-    constexpr NativeMethod(const char *name, const char *desc, uint32_t method) :
+    constexpr NativeMethod(const char *name, const char *desc, uintptr_t method) :
     name(name), desc(desc),
     hash((Hash(name) & 0xFFFF) | (Hash(desc) << 16)),
     methodPtr(method) { }

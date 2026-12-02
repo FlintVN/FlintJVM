@@ -55,7 +55,7 @@ private:
 
     uint32_t hash;
 public:
-    uint32_t monitorOwnId;
+    uintptr_t monitorOwnId;
     uint32_t monitorCount;
 private:
     class Flint * const flint;
@@ -76,20 +76,27 @@ public:
     }
 
     inline __attribute__((always_inline)) int32_t getConstInteger(uint16_t poolIndex) const {
-        return (int32_t)poolTable[poolIndex - 1].value;
+        return (int32_t)(uint32_t)poolTable[poolIndex - 1].value;
     }
 
     inline __attribute__((always_inline)) float getConstFloat(uint16_t poolIndex) const {
-        return *(float *)&poolTable[poolIndex - 1].value;
+        return __builtin_bit_cast(float, (uint32_t)poolTable[poolIndex - 1].value);
     }
 
     inline __attribute__((always_inline)) int64_t getConstLong(uint16_t poolIndex) const {
-        return ((uint64_t)poolTable[poolIndex].value << 32) | poolTable[poolIndex - 1].value;
+#if ARCH_32BIT
+        return (int64_t)(((uint64_t)(uint32_t)poolTable[poolIndex].value << 32) | (uint32_t)poolTable[poolIndex - 1].value);
+#else
+        return (int64_t)poolTable[poolIndex - 1].value;
+#endif
     }
 
     inline __attribute__((always_inline)) double getConstDouble(uint16_t poolIndex) const {
-        uint64_t ret = ((uint64_t)poolTable[poolIndex].value << 32) | poolTable[poolIndex - 1].value;
-        return *(double *)&ret;
+#if ARCH_32BIT
+        return __builtin_bit_cast(double, ((uint64_t)poolTable[poolIndex].value << 32) | poolTable[poolIndex - 1].value);
+#else
+        return __builtin_bit_cast(double, (uint64_t)poolTable[poolIndex - 1].value);
+#endif
     }
 
     const char *getConstUtf8(uint16_t poolIndex) const;

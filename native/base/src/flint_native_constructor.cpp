@@ -7,9 +7,9 @@
 #include "flint_native_method.h"
 
 jobject NativeConstructor_NewInstance0(FNIEnv *env, jobject obj, jobjectArray initargs) {
-    jmethodId methodInfo = (jmethodId)obj->getFieldByIndex(0)->getInt32();  /* entry */
-    jclass cls = (jclass)obj->getFieldByIndex(1)->getObj();
-    jobjectArray ptypes = (jobjectArray)obj->getFieldByIndex(2)->getObj();
+    jmethodId methodInfo = (jmethodId)obj->getFieldByIndex(0)->getInt64();  /* entry */
+    jclass cls = (jclass)obj->getFieldByIndex(2)->getObj();
+    jobjectArray ptypes = (jobjectArray)obj->getFieldByIndex(3)->getObj();
     FExec *exec = (FExec *)env;
 
     jobject newObj = env->newObject(cls);

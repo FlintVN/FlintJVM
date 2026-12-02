@@ -3,12 +3,12 @@
 #include "flint_native_common.h"
 #include "flint_native_file_output_stream.h"
 
-static jint getFd(FNIEnv *env, jobject obj) {
+static uintptr_t getFd(FNIEnv *env, jobject obj) {
     jobject fdObj = obj->getFieldByIndex(0)->getObj();
-    jint fd = fdObj->getFieldByIndex(0)->getInt32();
+    int64_t fd = fdObj->getFieldByIndex(0)->getInt64();
     if (fd == -1)
         env->throwNew(env->findClass("java/io/IOException"), "Stream closed");
-    return fd;
+    return (uintptr_t)fd;
 }
 
 jvoid NativeFileOutputStream_Open(FNIEnv *env, jobject obj, jstring name, jbool append) {
@@ -21,7 +21,7 @@ jvoid NativeFileOutputStream_Open(FNIEnv *env, jobject obj, jstring name, jbool 
     }
     flint->lock();
     jobject fdObj = obj->getFieldByIndex(0)->getObj();
-    jint fd = fdObj->getFieldByIndex(0)->getInt32();
+    uintptr_t fd = (uintptr_t)fdObj->getFieldByIndex(0)->getInt64();
     if (fd != -1)
         env->throwNew(env->findClass("java/io/IOException"), "Stream has been opened");
     else {
@@ -38,13 +38,13 @@ jvoid NativeFileOutputStream_Open(FNIEnv *env, jobject obj, jstring name, jbool 
             env->throwNew(env->findClass("java/io/FileNotFoundException"), "Stream opening failed");
         }
         else
-            fdObj->getFieldByIndex(0)->setInt32((int32_t)hook);
+            fdObj->getFieldByIndex(0)->setInt64((int64_t)hook);
     }
     flint->unlock();
 }
 
 jvoid NativeFileOutputStream_Write(FNIEnv *env, jobject obj, jint b) {
-    jint fd = getFd(env, obj);
+    uintptr_t fd = getFd(env, obj);
     if (fd == -1) return;
     else if (fd == 0) {  /* in */
 
@@ -69,7 +69,7 @@ jvoid NativeFileOutputStream_Write(FNIEnv *env, jobject obj, jint b) {
 
 jvoid NativeFileOutputStream_WriteBytes(FNIEnv *env, jobject obj, jbyteArray b, jint off, jint len) {
     if (!CheckArrayIndexSize(env, b, off, len)) return;
-    jint fd = getFd(env, obj);
+    uintptr_t fd = getFd(env, obj);
     if (fd == -1) return;
     else if (fd == 0) {  /* in */
 
@@ -95,13 +95,13 @@ jvoid NativeFileOutputStream_Close(FNIEnv *env, jobject obj) {
     Flint *flint = ((FExec *)env)->getFlint();
     flint->lock();
     jobject fdObj = obj->getFieldByIndex(0)->getObj();
-    jint fd = fdObj->getFieldByIndex(0)->getInt32();
+    uintptr_t fd = (uintptr_t)fdObj->getFieldByIndex(0)->getInt64();
     if (fd != -1) {
         if (!(0 <= fd && fd <= 2)) {
             void *handle = ((Hook *)fd)->getHandle();
             if (FlintAPI::IO::fclose((FlintAPI::IO::FileHandle)handle) == FlintAPI::IO::FILE_RESULT_OK) {
                 flint->removeShutdownHook((Hook *)fd);
-                fdObj->getFieldByIndex(0)->setInt32(-1);
+                fdObj->getFieldByIndex(0)->setInt64(-1);
             }
             else
                 env->throwNew(env->findClass("java/io/IOException"), "Stream closing failed");
