@@ -530,18 +530,31 @@ bool FExec::getStackTrace(uint32_t index, StackFrame *stackTrace, bool *isEndSta
     }
 }
 
-bool FExec::readLocal(uint32_t stackIndex, uint32_t localIndex, uint32_t *value, bool *isObject) const {
+bool FExec::readLocal32(uint32_t stackIndex, uint32_t localIndex, uint32_t *value) const {
     StackFrame stackTrace;
     if (!getStackTrace(stackIndex, &stackTrace, 0)) return false;
-    *value = stack[stackTrace.baseSp + 1 + localIndex];
-    if (*isObject) *isObject = flint->isObject((void *)*value);
+    *value = (uint32_t)stack[stackTrace.baseSp + 1 + localIndex];
     return true;
 }
 
-bool FExec::readLocal(uint32_t stackIndex, uint32_t localIndex, uint64_t *value) const {
+bool FExec::readLocal64(uint32_t stackIndex, uint32_t localIndex, uint64_t *value) const {
     StackFrame stackTrace;
     if (!getStackTrace(stackIndex, &stackTrace, 0)) return false;
-    *value = *(int64_t *)&stack[stackTrace.baseSp + 1 + localIndex];
+#if ARCH_32BIT
+    uint32_t lo = (uint32_t)stack[stackTrace.baseSp + 1 + localIndex];
+    uint32_t hi = (uint32_t)stack[stackTrace.baseSp + 2 + localIndex];
+    *value = ((uint64_t)hi << 32) | lo;
+#else
+    *value = (uint64_t)stack[stackTrace.baseSp + 1 + localIndex];
+#endif
+    return true;
+}
+
+bool FExec::readLocalObj(uint32_t stackIndex, uint32_t localIndex, JObject **ref, bool *isObj) const {
+    StackFrame stackTrace;
+    if (!getStackTrace(stackIndex, &stackTrace, 0)) return false;
+    *ref = (JObject *)stack[stackTrace.baseSp + 1 + localIndex];
+    *isObj = flint->isObject((void *)(uintptr_t)*ref);
     return true;
 }
 
