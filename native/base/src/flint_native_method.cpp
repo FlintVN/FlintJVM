@@ -7,9 +7,9 @@
 #include "flint_native_method.h"
 
 jobject NativeMethod_Invoke0(FNIEnv *env, jobject thisObj, jobject obj, jobjectArray args) {
-    jmethodId methodInfo = (jmethodId)thisObj->getFieldByIndex(0)->getInt32();  /* entry */
-    jclass rtype = (jclass)thisObj->getFieldByIndex(3)->getObj();
-    jobjectArray ptypes = (jobjectArray)thisObj->getFieldByIndex(4)->getObj();
+    jmethodId methodInfo = (jmethodId)thisObj->getFieldByIndex(0)->getInt64();  /* entry */
+    jclass rtype = (jclass)thisObj->getFieldByIndex(4)->getObj();
+    jobjectArray ptypes = (jobjectArray)thisObj->getFieldByIndex(5)->getObj();
     FExec *exec = (FExec *)env;
 
     int32_t argSlot = 0;
@@ -46,7 +46,7 @@ jobject NativeMethod_Invoke0(FNIEnv *env, jobject thisObj, jobject obj, jobjectA
         if (methodInfo->loader != objType->getClassLoader()) {
             methodInfo = flint->findMethod(exec, objType, &methodInfo->nameAndType);
             if (methodInfo == NULL) return NULL;
-            thisObj->getFieldByIndex(0)->setInt32((int32_t)methodInfo);
+            thisObj->getFieldByIndex(0)->setInt64((int64_t)methodInfo);
         }
         ret = exec->callMethod(methodInfo, argSlot);
     }

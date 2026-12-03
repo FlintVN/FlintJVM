@@ -1,10 +1,28 @@
 
-#include <iostream>
 #include <string.h>
 #include "flint.h"
+#include "flint_std.h"
 #include "flint_utf8.h"
 #include "flint_opcodes.h"
 #include "flint_debugger.h"
+
+#define READ_32(_arr)    (          \
+    (uint32_t)(_arr)[0] |           \
+    ((uint32_t)(_arr)[1] << 8) |    \
+    ((uint32_t)(_arr)[2] << 16) |   \
+    ((uint32_t)(_arr)[3] << 24)     \
+)
+
+#define READ_64(_arr)    (          \
+    (uint64_t)(_arr)[0] |           \
+    ((uint64_t)(_arr)[1] << 8) |    \
+    ((uint64_t)(_arr)[2] << 16) |   \
+    ((uint64_t)(_arr)[3] << 24) |   \
+    ((uint64_t)(_arr)[4] << 32) |   \
+    ((uint64_t)(_arr)[5] << 40) |   \
+    ((uint64_t)(_arr)[6] << 48) |   \
+    ((uint64_t)(_arr)[7] << 56)     \
+)
 
 BreakPoint::BreakPoint(void) : pc(0), method(NULL) {
 
@@ -84,7 +102,11 @@ void FDbg::initDataFrame(DbgCmd cmd, DbgRespCode responseCode, uint32_t dataLeng
     txBuff[1] |= (uint8_t)(dataLength << 6);
     txBuff[2] = (uint8_t)(dataLength >> 2);
     txBuff[3] = (uint8_t)(dataLength >> 10);
-    txBuff[4] = (uint8_t)responseCode;
+#if ARCH_32BIT
+    txBuff[4] = (uint8_t)responseCode & 0x7F;
+#else
+    txBuff[4] = ((uint8_t)responseCode & 0x7F) | 0x80;
+#endif
     txDataLength = 5;
     txDataCrc = Crc16(txBuff, txDataLength);
 }
@@ -241,7 +263,7 @@ void FDbg::readStackTraceRequest(uint32_t stackIndex) {
 void FDbg::addBkpRequest(uint8_t *data, uint16_t length) {
     uint32_t index = 0;
 
-    uint32_t pc = *(uint32_t *)&data[index];
+    uint32_t pc = READ_32(&data[index]);
     index += sizeof(pc);
 
     uint16_t clsNameLen = (data[index + 1] << 8) | data[index];
@@ -273,7 +295,7 @@ void FDbg::addBkpRequest(uint8_t *data, uint16_t length) {
 void FDbg::removeBkpRequest(uint8_t *data, uint16_t length) {
     uint32_t index = 0;
 
-    uint32_t pc = *(uint32_t *)&data[index];
+    uint32_t pc = READ_32(&data[index]);
     index += sizeof(pc);
 
     uint16_t clsNameLen = (data[index + 1] << 8) | data[index];
@@ -468,17 +490,32 @@ void FDbg::readExceptionInfoRequest(void) {
 
 void FDbg::readLocalVariableRequest(uint32_t stackIndex, uint32_t localIndex, uint8_t variableType) {
     if (csr & DBG_STATUS_STOP) {
-        if (variableType < 2) { /* 32 bit value or object */
+        if (variableType == 0) { /* 32 bit value */
             uint32_t value;
-            bool isObject = !!variableType;
-            if (exec->readLocal(stackIndex, localIndex, &value, &isObject)) {
-                uint32_t responseSize = 8;
-                uint32_t valueSize = isObject ? ((JObject *)value)->size : 4;
-                if (isObject) responseSize += 2 + strlen(((JObject *)value)->getTypeName()) + 1;
+            if (exec->readLocal32(stackIndex, localIndex, &value)) {
+                initDataFrame(DBG_CMD_READ_LOCAL, DBG_RESP_OK, 8);
+                if (!dataFrameAppend((uint32_t)4)) return;
+                if (!dataFrameAppend((uint32_t)value)) return;
+                dataFrameFinish();
+            }
+            else
+                sendRespCode(DBG_CMD_READ_LOCAL, DBG_RESP_FAIL);
+        }
+        else if (variableType == 1) { /* object reference */
+            JObject *ref;
+            bool isObj;
+            if (exec->readLocalObj(stackIndex, localIndex, &ref, &isObj)) {
+                uint32_t responseSize = 4 + sizeof(JObject *);
+                uint32_t valueSize = isObj ? ref->size : sizeof(JObject *);
+                if (isObj) responseSize += 2 + strlen(ref->getTypeName()) + 1;
                 initDataFrame(DBG_CMD_READ_LOCAL, DBG_RESP_OK, responseSize);
                 if (!dataFrameAppend((uint32_t)valueSize)) return;
-                if (!dataFrameAppend((uint32_t)value)) return;
-                if (isObject) if (!dataFrameAppend(((JObject *)value)->getTypeName())) return;
+#if ARCH_32BIT
+                if (!dataFrameAppend((uint32_t)ref)) return;
+#else
+                if (!dataFrameAppend((uint64_t)ref)) return;
+#endif
+                if (isObj) if (!dataFrameAppend(ref->getTypeName())) return;
                 dataFrameFinish();
             }
             else
@@ -486,7 +523,7 @@ void FDbg::readLocalVariableRequest(uint32_t stackIndex, uint32_t localIndex, ui
         }
         else { /* 64 bit value */
             uint64_t value;
-            if (exec->readLocal(stackIndex, localIndex, &value)) {
+            if (exec->readLocal64(stackIndex, localIndex, &value)) {
                 initDataFrame(DBG_CMD_READ_LOCAL, DBG_RESP_OK, 12);
                 if (!dataFrameAppend((uint32_t)8)) return;
                 if (!dataFrameAppend((uint64_t)value)) return;
@@ -521,9 +558,13 @@ void FDbg::readFieldRequest(JObject *obj, const char *fieldName) {
             JObject *subObj = field->getObj();
             if (subObj != NULL) {
                 const char *type = subObj->getTypeName();
-                initDataFrame(DBG_CMD_READ_FIELD, DBG_RESP_OK, 8 + (2 + strlen(type) + 1));
+                initDataFrame(DBG_CMD_READ_FIELD, DBG_RESP_OK, 4 + sizeof(JObject *) + (2 + strlen(type) + 1));
                 if (!dataFrameAppend((uint32_t)subObj->size)) return;
-                if (!dataFrameAppend((uint32_t)subObj)) return;
+#if ARCH_32BIT
+                if (!dataFrameAppend((uint32_t)(uintptr_t)subObj)) return;
+#else
+                if (!dataFrameAppend((uint64_t)(uintptr_t)subObj)) return;
+#endif
                 if (!dataFrameAppend(type)) return;
             }
             else {
@@ -556,19 +597,19 @@ void FDbg::readArrayRequest(JObject *array, uint32_t index, uint32_t length) {
                 switch (compSz) {
                     case 1:
                         for (uint32_t i = index; i < arrayEnd; i++)
-                            dataFrameAppend(((uint8_t *)array->data)[i]);
+                            if (!dataFrameAppend(((uint8_t *)array->data)[i])) return;
                         break;
                     case 2:
                         for (uint32_t i = index; i < arrayEnd; i++)
-                            dataFrameAppend(((uint16_t *)array->data)[i]);
+                            if (!dataFrameAppend(((uint16_t *)array->data)[i])) return;
                         break;
                     case 4:
                         for (uint32_t i = index; i < arrayEnd; i++)
-                            dataFrameAppend(((uint32_t *)array->data)[i]);
+                            if (!dataFrameAppend(((uint32_t *)array->data)[i])) return;
                         break;
                     case 8:
                         for (uint32_t i = index; i < arrayEnd; i++)
-                            dataFrameAppend(((uint64_t *)array->data)[i]);
+                            if (!dataFrameAppend(((uint64_t *)array->data)[i])) return;
                         break;
                 }
                 dataFrameFinish();
@@ -795,7 +836,7 @@ bool FDbg::receivedDataHandler(uint8_t *data, uint32_t length) {
             if (length != 10)
                 sendRespCode(cmd, DBG_RESP_INVALID_FORMAT);
             else {
-                uint32_t stackIndex = (*(uint32_t *)&data[4]) & 0x7FFFFFFF;
+                uint32_t stackIndex = READ_32(&data[4]) & 0x7FFFFFFF;
                 readStackTraceRequest(stackIndex);
             }
             return true;
@@ -886,8 +927,8 @@ bool FDbg::receivedDataHandler(uint8_t *data, uint32_t length) {
             if (length != 14)
                 sendRespCode(cmd, DBG_RESP_INVALID_FORMAT);
             else {
-                uint32_t stackIndex = (*(uint32_t *)&data[4]) & 0x3FFFFFFF;
-                uint32_t localIndex = (*(uint32_t *)&data[8]);
+                uint32_t stackIndex = READ_32(&data[4]) & 0x3FFFFFFF;
+                uint32_t localIndex = READ_32(&data[8]);
                 uint8_t variableType = data[7] >> 6;
                 readLocalVariableRequest(stackIndex, localIndex, variableType);
             }
@@ -898,9 +939,13 @@ bool FDbg::receivedDataHandler(uint8_t *data, uint32_t length) {
             return true;
         }
         case DBG_CMD_READ_FIELD: {
-            JObject *obj = (JObject *)*(uint32_t *)&data[4];
-            const char *fieldName = (char *)&data[8 + 2];
-            readFieldRequest(obj, fieldName);
+            if (length < 17)
+                sendRespCode(cmd, DBG_RESP_INVALID_FORMAT);
+            else {
+                JObject *obj = (JObject *)(uintptr_t)READ_64(&data[4]);
+                const char *fieldName = (char *)&data[12 + 2];
+                readFieldRequest(obj, fieldName);
+            }
             return true;
         }
         case DBG_CMD_WRITE_FIELD: {
@@ -908,21 +953,21 @@ bool FDbg::receivedDataHandler(uint8_t *data, uint32_t length) {
             return true;
         }
         case DBG_CMD_READ_ARRAY: {
-            if (length != 18)
+            if (length != 22)
                 sendRespCode(cmd, DBG_RESP_INVALID_FORMAT);
             else {
-                uint32_t length = (*(uint32_t *)&data[4]);
-                uint32_t index = *(uint32_t *)&data[8];
-                JObject *array = (JObject *)*(uint32_t *)&data[12];
+                uint32_t length = READ_32(&data[4]);
+                uint32_t index = READ_32(&data[8]);
+                JObject *array = (JObject *)(uintptr_t)READ_64(&data[12]);
                 readArrayRequest(array, index, length);
             }
             return true;
         }
         case DBG_CMD_READ_SIZE_AND_TYPE: {
-            if (length != 10)
+            if (length != 14)
                 sendRespCode(cmd, DBG_RESP_INVALID_FORMAT);
             else {
-                JObject *obj = (JObject *)*(uint32_t *)&data[4];
+                JObject *obj = (JObject *)(uintptr_t)READ_64(&data[4]);
                 readObjSizeAndTypeRequest(obj);
             }
             return true;
@@ -937,7 +982,7 @@ bool FDbg::receivedDataHandler(uint8_t *data, uint32_t length) {
             if (length != 10)
                 sendRespCode(cmd, DBG_RESP_INVALID_FORMAT);
             else {
-                uint32_t size = *(uint32_t *)&data[4];
+                uint32_t size = READ_32(&data[4]);
                 readFileRequest(size);
             }
             return true;
@@ -953,7 +998,7 @@ bool FDbg::receivedDataHandler(uint8_t *data, uint32_t length) {
             if (length != 10)
                 sendRespCode(cmd, DBG_RESP_INVALID_FORMAT);
             else {
-                uint32_t offset = *(uint32_t *)&data[4];
+                uint32_t offset = READ_32(&data[4]);
                 seekFileRequest(offset);
             }
             return true;

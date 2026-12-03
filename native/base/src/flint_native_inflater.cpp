@@ -16,8 +16,8 @@ public:
     jint getLen() { return getFieldByIndex(3)->getInt32(); }
     jbool getFinished() { return (jbool)getFieldByIndex(4)->getInt32(); }
     jbool getNeedDict() { return (jbool)getFieldByIndex(5)->getInt32(); }
-    jlong getBytesRead() { return getFieldByIndex(6)->getInt64(); }
-    jlong getBytesWritten() { return getFieldByIndex(8)->getInt64(); }
+    int64_t getBytesRead() { return getFieldByIndex(6)->getInt64(); }
+    int64_t getBytesWritten() { return getFieldByIndex(8)->getInt64(); }
 
     jvoid setZsRef(jobject val) { getFieldByIndex(0)->setObj(val); }
     jvoid setBuf(jbyteArray val) { getFieldByIndex(1)->setObj(val); }
@@ -25,8 +25,8 @@ public:
     jvoid setLen(jint val) { getFieldByIndex(3)->setInt32(val); }
     jvoid setFinished(jbool val) { getFieldByIndex(4)->setInt32(val); }
     jvoid setNeedDict(jbool val) { getFieldByIndex(5)->setInt32(val); }
-    jvoid setBytesRead(jlong val) { getFieldByIndex(6)->setInt64(val); }
-    jvoid setBytesWritten(jlong val) { getFieldByIndex(8)->setInt64(val); }
+    jvoid setBytesRead(int64_t val) { getFieldByIndex(6)->setInt64(val); }
+    jvoid setBytesWritten(int64_t val) { getFieldByIndex(8)->setInt64(val); }
 } *JInflater;
 
 static void throwDataFormatException(FNIEnv *env, const char *msg) {
@@ -37,8 +37,8 @@ static void throwOutOfMemoryError(FNIEnv *env, const char *msg) {
     env->throwNew(env->findClass("java/lang/OutOfMemoryError"), msg);
 }
 
-static mz_stream *getMzStream(uint32_t hook) {
-    return (mz_stream *)((Hook *)hook)->getHandle();
+static mz_stream *getMzStream(Hook *hook) {
+    return (mz_stream *)hook->getHandle();
 }
 
 static void NativeInflater_InflaterEnd(mz_stream *strm) {
@@ -46,7 +46,7 @@ static void NativeInflater_InflaterEnd(mz_stream *strm) {
     FlintAPI::System::free(strm);
 }
 
-jint NativeInflater_Init(FNIEnv *env, jbool nowrap) {
+jlong NativeInflater_Init(FNIEnv *env, jbool nowrap) {
     FExec *exec = (FExec *)env;
     mz_stream *strm = (mz_stream *)FlintAPI::System::malloc(sizeof(mz_stream));
     if (strm == NULL) {
@@ -69,10 +69,10 @@ jint NativeInflater_Init(FNIEnv *env, jbool nowrap) {
         return 0;
     }
 
-    return (jint)hook;
+    return (jlong)(int64_t)hook;
 }
 
-jvoid NativeInflater_SetDictionary(FNIEnv *env, jint addr, jbyteArray b, jint off, jint len) {
+jvoid NativeInflater_SetDictionary(FNIEnv *env, jlong addr, jbyteArray b, jint off, jint len) {
     if (addr == 0) {
         throwDataFormatException(env, "Inflater has been closed");
         return;
@@ -97,13 +97,13 @@ jvoid NativeInflater_SetDictionary(FNIEnv *env, jint addr, jbyteArray b, jint of
     env->throwNew(env->findClass("java/lang/UnsupportedOperationException"), "preset dictionaries are not supported by this Inflater implementation");
 }
 
-jint NativeInflater_InflateBytes(FNIEnv *env, jobject obj, jint addr, jbyteArray b, jint off, jint len) {
+jint NativeInflater_InflateBytes(FNIEnv *env, jobject obj, jlong addr, jbyteArray b, jint off, jint len) {
     JInflater inf = (JInflater)obj;
     if (addr == 0) {
         throwDataFormatException(env, "Inflater has been closed");
         return 0;
     }
-    mz_stream *strm = getMzStream(addr);
+    mz_stream *strm = getMzStream((Hook *)(int64_t)addr);
 
     jbyteArray inBuf = inf->getBuf();
     jint inOff = inf->getOff();
@@ -143,18 +143,18 @@ jint NativeInflater_InflateBytes(FNIEnv *env, jobject obj, jint addr, jbyteArray
     return produced;
 }
 
-jint NativeInflater_GetAdler(FNIEnv *env, jint addr) {
-    return (addr != 0) ? (jint)getMzStream(addr)->adler : 0;
+jint NativeInflater_GetAdler(FNIEnv *env, jlong addr) {
+    return (addr != 0) ? (jint)getMzStream((Hook *)(int64_t)addr)->adler : 0;
 }
 
-jvoid NativeInflater_Reset(FNIEnv *env, jint addr) {
+jvoid NativeInflater_Reset(FNIEnv *env, jlong addr) {
     if (addr == 0) return;
-    mz_inflateReset(getMzStream(addr));
+    mz_inflateReset(getMzStream((Hook *)(int64_t)addr));
 }
 
-jvoid NativeInflater_End(FNIEnv *env, jint addr) {
+jvoid NativeInflater_End(FNIEnv *env, jlong addr) {
     if (addr != 0) {
-        ((FExec *)env)->getFlint()->removeShutdownHook((Hook *)addr);
-        NativeInflater_InflaterEnd(getMzStream(addr));
+        ((FExec *)env)->getFlint()->removeShutdownHook((Hook *)(int64_t)addr);
+        NativeInflater_InflaterEnd(getMzStream((Hook *)(int64_t)addr));
     }
 }

@@ -49,7 +49,7 @@ jvoid NativeFlintDatagramSocketImpl_Bind(FNIEnv *env, jobject obj, jint lport, j
     if (bind(sock, &addr) != SOCK_OK)
         env->throwNew(env->findClass("java/io/IOException"), "Bind error");
     else
-        env->setIntField(env->getFieldId(obj, "localPort"), lport);
+        obj->getFieldByIndex(1)->setInt32(lport);
 }
 
 jvoid NativeFlintDatagramSocketImpl_Send(FNIEnv *env, jobject obj, jobject p) {
@@ -194,14 +194,14 @@ jvoid NativeFlintDatagramSocketImpl_Leave(FNIEnv *env, jobject obj, jobject inet
 jvoid NativeFlintDatagramSocketImpl_DatagramSocketCreate(FNIEnv *env, jobject obj) {
     FExec *exec = (FExec *)env;
     int32_t sock = socket(false);
-    Hook *hook = sock == -1 ? NULL : exec->getFlint()->addShutdownHook(exec, (void *)sock, NativeFlintSocketImpl_SocketClose);
+    Hook *hook = sock == -1 ? NULL : exec->getFlint()->addShutdownHook(exec, (void *)(uintptr_t)sock, NativeFlintSocketImpl_SocketClose);
     if (hook == NULL) {
-        if (sock != -1) close(sock);
+        if (sock != -1) FlintAPI::Net::close(sock);
         env->throwNew(env->findClass("java/io/IOException"), "Create DatagramSocket error");
         return;
     }
-    jobject fdObj = env->getObjField(env->getFieldId(obj, "fd"));
-    env->setIntField(env->getFieldId(fdObj, "fd"), (int32_t)hook);
+    jobject fdObj = obj->getFieldByIndex(0)->getObj();
+    fdObj->getFieldByIndex(0)->setInt64((int64_t)hook);
 }
 
 jvoid NativeFlintDatagramSocketImpl_DatagramSocketClose(FNIEnv *env, jobject obj) {

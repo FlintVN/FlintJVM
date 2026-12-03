@@ -3,12 +3,12 @@
 #include "flint_native_common.h"
 #include "flint_native_file_input_stream.h"
 
-static jint getFd(FNIEnv *env, jobject obj) {
+static uintptr_t getFd(FNIEnv *env, jobject obj) {
     jobject fdObj = obj->getFieldByIndex(0)->getObj();
-    jint fd = fdObj->getFieldByIndex(0)->getInt32();
+    int64_t fd = fdObj->getFieldByIndex(0)->getInt64();
     if (fd == -1)
         env->throwNew(env->findClass("java/io/IOException"), "Stream closed");
-    return fd;
+    return (uintptr_t)fd;
 }
 
 jvoid NativeFileInputStream_Open(FNIEnv *env, jobject obj, jstring name) {
@@ -21,7 +21,7 @@ jvoid NativeFileInputStream_Open(FNIEnv *env, jobject obj, jstring name) {
     }
     flint->lock();
     jobject fdObj = obj->getFieldByIndex(0)->getObj();
-    jint fd = fdObj->getFieldByIndex(0)->getInt32();
+    uintptr_t fd = (uintptr_t)fdObj->getFieldByIndex(0)->getInt64();
     if (fd != -1)
         env->throwNew(env->findClass("java/io/IOException"), "Stream has been opened");
     else {
@@ -33,13 +33,13 @@ jvoid NativeFileInputStream_Open(FNIEnv *env, jobject obj, jstring name) {
             env->throwNew(env->findClass("java/io/FileNotFoundException"), "Stream opening failed");
         }
         else
-            fdObj->getFieldByIndex(0)->setInt32((int32_t)hook);
+            fdObj->getFieldByIndex(0)->setInt64((int64_t)hook);
     }
     flint->unlock();
 }
 
 jint NativeFileInputStream_Read(FNIEnv *env, jobject obj) {
-    jint fd = getFd(env, obj);
+    uintptr_t fd = getFd(env, obj);
     if (fd == -1) return 0;
     else if (fd == 0) {  /* in */
         return -1;
@@ -63,7 +63,7 @@ jint NativeFileInputStream_Read(FNIEnv *env, jobject obj) {
 
 jint NativeFileInputStream_ReadBytes(FNIEnv *env, jobject obj, jbyteArray b, jint off, jint len) {
     if (!CheckArrayIndexSize(env, b, off, len)) return 0;
-    jint fd = getFd(env, obj);
+    uintptr_t fd = getFd(env, obj);
     if (fd == -1) return 0;
     else if (fd == 0) {  /* in */
         return 0;
@@ -87,21 +87,21 @@ jint NativeFileInputStream_ReadBytes(FNIEnv *env, jobject obj, jbyteArray b, jin
 }
 
 jlong NativeFileInputStream_Length(FNIEnv *env, jobject obj) {
-    jint fd = getFd(env, obj);
+    uintptr_t fd = getFd(env, obj);
     if (fd == -1) return 0;
     void *handle = ((Hook *)fd)->getHandle();
     return FlintAPI::IO::fsize((FlintAPI::IO::FileHandle)handle);
 }
 
 jlong NativeFileInputStream_Position(FNIEnv *env, jobject obj) {
-    jint fd = getFd(env, obj);
+    uintptr_t fd = getFd(env, obj);
     if (fd == -1) return 0;
     void *handle = ((Hook *)fd)->getHandle();
     return FlintAPI::IO::ftell((FlintAPI::IO::FileHandle)handle);
 }
 
 jlong NativeFileInputStream_Skip(FNIEnv *env, jobject obj, jlong n) {
-    jint fd = getFd(env, obj);
+    uintptr_t fd = getFd(env, obj);
     if (fd == -1) return 0;
     if (n > 0xFFFFFFFF) n = 0xFFFFFFFF;
     void *handle = ((Hook *)fd)->getHandle();
@@ -112,7 +112,7 @@ jlong NativeFileInputStream_Skip(FNIEnv *env, jobject obj, jlong n) {
 }
 
 jint NativeFileInputStream_Available(FNIEnv *env, jobject obj) {
-    jint fd = getFd(env, obj);
+    uintptr_t fd = getFd(env, obj);
     if (fd == -1) return 0;
     void *handle = ((Hook *)fd)->getHandle();
     auto h = (FlintAPI::IO::FileHandle)handle;
@@ -123,13 +123,13 @@ jvoid NativeFileInputStream_Close(FNIEnv *env, jobject obj) {
     Flint *flint = ((FExec *)env)->getFlint();
     flint->lock();
     jobject fdObj = obj->getFieldByIndex(0)->getObj();
-    jint fd = fdObj->getFieldByIndex(0)->getInt32();
+    uintptr_t fd = (uintptr_t)fdObj->getFieldByIndex(0)->getInt64();
     if (fd != -1) {
         if (!(0 <= fd && fd <= 2)) {
             void *handle = ((Hook *)fd)->getHandle();
             if (FlintAPI::IO::fclose((FlintAPI::IO::FileHandle)handle) == FlintAPI::IO::FILE_RESULT_OK) {
                 flint->removeShutdownHook((Hook *)fd);
-                fdObj->getFieldByIndex(0)->setInt32(-1);
+                fdObj->getFieldByIndex(0)->setInt64(-1);
             }
             else
                 env->throwNew(env->findClass("java/io/IOException"), "Stream closing failed");

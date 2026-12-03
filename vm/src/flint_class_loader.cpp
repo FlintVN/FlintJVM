@@ -102,7 +102,7 @@ bool ClassLoader::load(FileReader *reader) {
                 utf8Buff[length] = 0;
                 const char *utf8 = flint->getUtf8(ctx, utf8Buff);
                 if (utf8 == NULL) return false;
-                *(uint32_t *)&poolTable[i].value = (uint32_t)utf8;
+                *(uintptr_t *)&poolTable[i].value = (uintptr_t)utf8;
                 break;
             }
             case CONST_INTEGER:
@@ -122,8 +122,12 @@ bool ClassLoader::load(FileReader *reader) {
             case CONST_DOUBLE: {
                 uint64_t value;
                 if (!reader->readSwapUInt64(value)) return false;
+#if ARCH_32BIT
                 *(uint32_t *)&poolTable[i + 0].value = (uint32_t)value;
                 *(uint32_t *)&poolTable[i + 1].value = (uint32_t)(value >> 32);
+#else
+                *(uint64_t *)&poolTable[i].value = (uint64_t)value;
+#endif
                 *(ConstPoolTag *)&poolTable[i + 1].tag = CONST_UNKOWN;
                 i++;
                 break;
@@ -172,7 +176,7 @@ bool ClassLoader::load(FileReader *reader) {
         for (uint32_t i = 0; i < interfacesCount; i++) {
             uint16_t interfaceIndex;
             if (!reader->readSwapUInt16(interfaceIndex)) return false;
-            interfaces[i] = (JClass *)(0xFFFE0001 | (interfaceIndex << 1));
+            interfaces[i] = (JClass *)(~((uintptr_t)0x1FFFE) | ((uintptr_t)interfaceIndex << 1));
         }
     }
 
@@ -390,7 +394,7 @@ ConstNameAndType *ClassLoader::getConstNameAndType(FExec *ctx, uint16_t poolInde
                 return NULL;
             }
             new (tmp)ConstNameAndType(getConstUtf8(nameIndex), getConstUtf8(descIndex));
-            *(uint32_t *)&poolTable[poolIndex].value = (uint32_t)tmp;
+            *(uintptr_t *)&poolTable[poolIndex].value = (uintptr_t)tmp;
             *(ConstPoolTag *)&poolTable[poolIndex].tag = CONST_NAME_AND_TYPE;
         }
         flint->unlock();
@@ -417,7 +421,7 @@ ConstField *ClassLoader::getConstField(FExec *ctx, uint16_t poolIndex) {
                 return NULL;
             }
             new (tmp)ConstField(getConstClassName(classNameIndex), nameAndType);
-            *(uint32_t *)&poolTable[poolIndex].value = (uint32_t)tmp;
+            *(uintptr_t *)&poolTable[poolIndex].value = (uintptr_t)tmp;
             *(ConstPoolTag *)&poolTable[poolIndex].tag = CONST_FIELD;
         }
         flint->unlock();
@@ -444,7 +448,7 @@ ConstMethod *ClassLoader::getConstMethod(FExec *ctx, uint16_t poolIndex) {
                 return NULL;
             }
             new (tmp)ConstMethod(getConstClassName(classNameIndex), nameAndType);
-            *(uint32_t *)&poolTable[poolIndex].value = (uint32_t)tmp;
+            *(uintptr_t *)&poolTable[poolIndex].value = (uintptr_t)tmp;
             *(ConstPoolTag *)&poolTable[poolIndex].tag = CONST_METHOD;
         }
         flint->unlock();
@@ -471,7 +475,7 @@ ConstInterfaceMethod *ClassLoader::getConstInterfaceMethod(FExec *ctx, uint16_t 
                 return NULL;
             }
             new (tmp)ConstInterfaceMethod(getConstClassName(classNameIndex), nameAndType);
-            *(uint32_t *)&poolTable[poolIndex].value = (uint32_t)tmp;
+            *(uintptr_t *)&poolTable[poolIndex].value = (uintptr_t)tmp;
             *(ConstPoolTag *)&poolTable[poolIndex].tag = CONST_INTERFACE_METHOD;
         }
         flint->unlock();
@@ -487,7 +491,7 @@ JString *ClassLoader::getConstString(FExec *ctx, uint16_t poolIndex) {
             const char *utf8 = getConstUtf8(constPool->value);
             JString *str = flint->getConstString(ctx, utf8);
             if (str != NULL) {
-                *(uint32_t *)&constPool->value = (uint32_t)str;
+                *(uintptr_t *)&constPool->value = (uintptr_t)str;
                 *(ConstPoolTag *)&constPool->tag = CONST_STRING;
             }
             flint->unlock();
@@ -545,10 +549,11 @@ uint16_t ClassLoader::getInterfacesCount(void) const {
 }
 
 JClass *ClassLoader::getInterface(FExec *ctx, uint16_t interfaceIndex) {
-    if ((((uint32_t)interfaces[interfaceIndex]) & 0xFFFE0001) == 0xFFFE0001) {
+    static constexpr uintptr_t UNRESOLVED_MASK = ~((uintptr_t)0x1FFFE);
+    if ((((uintptr_t)interfaces[interfaceIndex]) & UNRESOLVED_MASK) == UNRESOLVED_MASK) {
         flint->lock();
-        if ((((uint32_t)interfaces[interfaceIndex]) & 0xFFFE0001) == 0xFFFE0001) {
-            uint16_t index = (((uint32_t)interfaces[interfaceIndex]) >> 1) & 0xFFFF;
+        if ((((uintptr_t)interfaces[interfaceIndex]) & UNRESOLVED_MASK) == UNRESOLVED_MASK) {
+            uint16_t index = (uint16_t)((((uintptr_t)interfaces[interfaceIndex]) >> 1) & 0xFFFF);
             interfaces[interfaceIndex] = flint->findClass(ctx, getConstClassName(index));
         }
         flint->unlock();
@@ -557,9 +562,10 @@ JClass *ClassLoader::getInterface(FExec *ctx, uint16_t interfaceIndex) {
 }
 
 const char *ClassLoader::getInterfaceName(uint16_t interfaceIndex) const {
-    uint32_t interface = (uint32_t)interfaces[interfaceIndex];
-    if ((interface & 0xFFFE0001) == 0xFFFE0001)
-        return getConstClassName((interface >> 1) & 0xFFFF);
+    static constexpr uintptr_t UNRESOLVED_MASK = ~((uintptr_t)0x1FFFE);
+    uintptr_t interface = (uintptr_t)interfaces[interfaceIndex];
+    if ((interface & UNRESOLVED_MASK) == UNRESOLVED_MASK)
+        return getConstClassName((uint16_t)((interface >> 1) & 0xFFFF));
     return ((JClass *)interface)->getTypeName();
 }
 
@@ -586,7 +592,7 @@ MethodInfo *ClassLoader::getMethodInfo(FExec *ctx, uint16_t methodIndex) {
                 return NULL;
             }
 
-            if (!reader.seek((uint32_t)method->code)) { reader.close(); flint->unlock(); return NULL; }
+            if (!reader.seek((uint32_t)(uintptr_t)method->code)) { reader.close(); flint->unlock(); return NULL; }
 
             CodeAttribute *attrCode = readAttributeCode(&reader);
             if (attrCode == NULL) { reader.close(); flint->unlock(); return NULL; }

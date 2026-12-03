@@ -46,14 +46,14 @@ jbool ConvertToSockAddr(InetAddress *inetAddr, jint port, SockAddr *addr) {
 }
 
 Hook *NativeFlintSocketImpl_GetHook(FNIEnv *env, jobject socketObj, bool throwable) {
-    jobject fdObj = env->getObjField(env->getFieldId(socketObj, "fd"));
+    jobject fdObj = socketObj->getFieldByIndex(0)->getObj();
     if (fdObj == NULL) {
         if (throwable)
             env->throwNew(env->findClass("java/io/IOException"), "Socket has not been created");
         return NULL;
     }
-    int32_t fd = env->getIntField(env->getFieldId(fdObj, "fd"));
-    if (fd == -1 || (Hook *)fd == NULL) {
+    uintptr_t fd = (uintptr_t)fdObj->getFieldByIndex(0)->getInt64();
+    if (fd == -1 || fd == (uintptr_t)NULL) {
         if (throwable)
             env->throwNew(env->findClass("java/io/IOException"), "Socket has not been created");
         return NULL;
@@ -64,7 +64,7 @@ Hook *NativeFlintSocketImpl_GetHook(FNIEnv *env, jobject socketObj, bool throwab
 jint NativeFlintSocketImpl_GetSock(FNIEnv *env, jobject socketObj, jbool throwable) {
     Hook *hook = NativeFlintSocketImpl_GetHook(env, socketObj, throwable);
     if (hook == NULL) return -1;
-    return (int32_t)hook->getHandle();
+    return (int32_t)(uintptr_t)hook->getHandle();
 }
 
 static bool IsIPv4MappedAddress(uint8_t *addr) {
@@ -118,20 +118,20 @@ InetAddress *NativeFlintSocketImpl_CreateInetAddress(FNIEnv *env, SockAddr *addr
 }
 
 void NativeFlintSocketImpl_SocketClose(void *handle) {
-    close((int32_t)handle);
+    FlintAPI::Net::close((int32_t)(uintptr_t)handle);
 }
 
 jvoid NativeFlintSocketImpl_SocketCreate(FNIEnv *env, jobject obj) {
     FExec *exec = (FExec *)env;
     int32_t sock = socket(true);
-    Hook *hook = sock == -1 ? NULL : exec->getFlint()->addShutdownHook(exec, (void *)sock, NativeFlintSocketImpl_SocketClose);
+    Hook *hook = sock == -1 ? NULL : exec->getFlint()->addShutdownHook(exec, (void *)(uintptr_t)sock, NativeFlintSocketImpl_SocketClose);
     if (hook == NULL) {
-        if (sock != -1) close(sock);
+        if (sock != -1) FlintAPI::Net::close(sock);
         env->throwNew(env->findClass("java/io/IOException"), "Create socket error");
         return;
     }
-    jobject fdObj = env->getObjField(env->getFieldId(obj, "fd"));
-    env->setIntField(env->getFieldId(fdObj, "fd"), (int32_t)hook);
+    jobject fdObj = obj->getFieldByIndex(0)->getObj();
+    fdObj->getFieldByIndex(0)->setInt64((int64_t)hook);
 }
 
 jvoid NativeFlintSocketImpl_SocketConnect(FNIEnv *env, jobject obj, jobject address, jint port) {
@@ -198,21 +198,21 @@ jvoid NativeFlintSocketImpl_SocketAccept(FNIEnv *env, jobject obj, jobject s) {
         }
         else if (err == SOCK_OK) {
             FExec *exec = (FExec *)env;
-            Hook *hook = exec->getFlint()->addShutdownHook(exec, (void *)client, NativeFlintSocketImpl_SocketClose);
+            Hook *hook = exec->getFlint()->addShutdownHook(exec, (void *)(uintptr_t)client, NativeFlintSocketImpl_SocketClose);
             if (hook == NULL) {
                 env->throwNew(env->findClass("java/io/IOException"), "Accept error");
-                close(client);
+                FlintAPI::Net::close(client);
                 return;
             }
             InetAddress *inetAddr = NativeFlintSocketImpl_CreateInetAddress(env, &addr);
             if (inetAddr == NULL) return;
-            env->setObjField(env->getFieldId(s, "address"), inetAddr);
+            s->getFieldByIndex(1)->setObj(inetAddr);
             inetAddr->clearProtected();
             if (inetAddr->getFamily() == NET_INET6)
                 ((Inet6Address *)inetAddr)->getAddress()->clearProtected();
-            env->setIntField(env->getFieldId(env->getObjField(env->getFieldId(s, "fd")), "fd"), (int32_t)hook);
-            env->setIntField(env->getFieldId(s, "port"), env->getIntField(env->getFieldId(obj, "port")));
-            env->setIntField(env->getFieldId(s, "localport"), env->getIntField(env->getFieldId(obj, "localport")));
+            s->getFieldByIndex(0)->getObj()->getFieldByIndex(0)->setInt64((int64_t)hook);   /* s.fd.fd = hook */
+            s->getFieldByIndex(2)->setInt32(obj->getFieldByIndex(2)->getInt32());           /* s.port = obj.port */
+            s->getFieldByIndex(3)->setInt32(obj->getFieldByIndex(3)->getInt32());           /* s.localport = obj.localport */
             return;
         }
     }

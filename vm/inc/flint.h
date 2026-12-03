@@ -102,6 +102,7 @@ public:
     JObject *newObject(FExec *ctx, JClass *type);
     JObject *newArray(FExec *ctx, JClass *type, uint32_t count);
     JObject *newMultiArray(FExec *ctx, JClass *type, int32_t *counts, uint8_t depth);
+    JObject *newMultiArray(FExec *ctx, JClass *type, intptr_t *counts, uint8_t depth);
     JString *newString(FExec *ctx, const char *utf8);
     JString *newAscii(FExec *ctx, const char *format, ...);
     JString *newAscii(FExec *ctx, const char *format, va_list args);
