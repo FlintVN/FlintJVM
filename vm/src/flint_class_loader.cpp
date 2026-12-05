@@ -293,8 +293,8 @@ bool ClassLoader::load(FileReader *reader) {
 ClassLoader *ClassLoader::load(Flint *flint, FExec *ctx, const char *clsName, uint16_t length) {
     FileReader reader;
 
-    if (!findInProgram(flint, ctx, clsName, length, &reader)) {
-        if (!FlintAPI::System::openClassFile(ctx, clsName, length, &reader))
+    if (!FlintAPI::System::openClassFile(ctx, clsName, length, &reader)) {
+        if (!findInProgram(flint, ctx, clsName, length, &reader))
             return NULL;
     }
     ClassLoader *loader = (ClassLoader *)flint->malloc(ctx, sizeof(ClassLoader));

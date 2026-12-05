@@ -37,6 +37,7 @@ private:
     JClass *classOfObject;
     JClass *classOfCloneable;
     JClass *classOfSerializable;
+    JClass *classOfPrimArray[8];
 
     uint32_t heapCount;
     uint32_t objectCountToGc;
@@ -89,6 +90,7 @@ public:
     JClass *getClassOfObject(FExec *ctx);
     JClass *getClassOfCloneable(FExec *ctx);
     JClass *getClassOfSerializable(FExec *ctx);
+    JClass *getClassOfPrimArray(FExec *ctx, uint8_t atype);
     MethodInfo *findMethod(FExec *ctx, JClass *cls, ConstNameAndType *nameAndType);
     JString *getConstString(FExec *ctx, const char *utf8);
     JString *getConstString(FExec *ctx, JString *str);

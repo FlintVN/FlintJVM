@@ -59,6 +59,8 @@ Flint::Flint(void) : flintLock(), loaders(), classes(), utf8s(), constStr(), exe
     this->classOfObject = NULL;
     this->classOfCloneable = NULL;
     this->classOfSerializable = NULL;
+    for (uint8_t i = 0; i < LENGTH(classOfPrimArray); i++)
+        this->classOfPrimArray[i] = NULL;
 
     this->heapCount = 0;
     this->objectCountToGc = 0;
@@ -838,6 +840,19 @@ JClass *Flint::getClassOfSerializable(FExec *ctx) {
     return classOfSerializable;
 }
 
+JClass *Flint::getClassOfPrimArray(FExec *ctx, uint8_t atype) {
+    static constexpr const char *primArrayTypeName[] = {"[Z", "[C", "[F", "[D", "[B", "[S", "[I", "[J"};
+    uint8_t index = atype - 4;
+    if (classOfPrimArray[index] != NULL) return classOfPrimArray[index];
+
+    lock();
+    if (classOfPrimArray[index] != NULL) { unlock(); return classOfPrimArray[index]; }
+    classOfPrimArray[index] = findClass(ctx, primArrayTypeName[index]);
+    unlock();
+
+    return classOfPrimArray[index];
+}
+
 MethodInfo *Flint::findMethod(FExec *ctx, JClass *cls, ConstNameAndType *nameAndType) {
     if (cls == NULL) return NULL;
     ClassLoader *loader = cls->getClassLoader();
@@ -1202,6 +1217,8 @@ void Flint::freeAllClassLoader(void) {
     classOfObject = NULL;
     classOfCloneable = NULL;
     classOfSerializable = NULL;
+    for (uint8_t i = 0; i < LENGTH(classOfPrimArray); i++)
+        classOfPrimArray[i] = NULL;
     unlock();
 }
 
