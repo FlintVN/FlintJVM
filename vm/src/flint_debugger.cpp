@@ -24,6 +24,12 @@
     ((uint64_t)(_arr)[7] << 56)     \
 )
 
+#if ARCH_32BIT
+#define READ_ADDR(_arr)             (uintptr_t)READ_32(_arr)
+#else
+#define READ_ADDR(_arr)             (uintptr_t)READ_64(_arr)
+#endif
+
 BreakPoint::BreakPoint(void) : pc(0), method(NULL) {
 
 }
@@ -939,11 +945,11 @@ bool FDbg::receivedDataHandler(uint8_t *data, uint32_t length) {
             return true;
         }
         case DBG_CMD_READ_FIELD: {
-            if (length < 17)
+            if (length < (4 + sizeof(uintptr_t) + 2 + 1 + 2))
                 sendRespCode(cmd, DBG_RESP_INVALID_FORMAT);
             else {
-                JObject *obj = (JObject *)(uintptr_t)READ_64(&data[4]);
-                const char *fieldName = (char *)&data[12 + 2];
+                JObject *obj = (JObject *)READ_ADDR(&data[4]);
+                const char *fieldName = (char *)&data[4 + sizeof(uintptr_t) + 2];
                 readFieldRequest(obj, fieldName);
             }
             return true;
@@ -953,21 +959,21 @@ bool FDbg::receivedDataHandler(uint8_t *data, uint32_t length) {
             return true;
         }
         case DBG_CMD_READ_ARRAY: {
-            if (length != 22)
+            if (length != (4 + 8 + sizeof(uintptr_t) + 2))
                 sendRespCode(cmd, DBG_RESP_INVALID_FORMAT);
             else {
                 uint32_t length = READ_32(&data[4]);
                 uint32_t index = READ_32(&data[8]);
-                JObject *array = (JObject *)(uintptr_t)READ_64(&data[12]);
+                JObject *array = (JObject *)READ_ADDR(&data[12]);
                 readArrayRequest(array, index, length);
             }
             return true;
         }
         case DBG_CMD_READ_SIZE_AND_TYPE: {
-            if (length != 14)
+            if (length != (4 + sizeof(uintptr_t) + 2))
                 sendRespCode(cmd, DBG_RESP_INVALID_FORMAT);
             else {
-                JObject *obj = (JObject *)(uintptr_t)READ_64(&data[4]);
+                JObject *obj = (JObject *)READ_ADDR(&data[4]);
                 readObjSizeAndTypeRequest(obj);
             }
             return true;
