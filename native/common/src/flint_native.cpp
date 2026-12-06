@@ -76,6 +76,9 @@ static constexpr NativeClass BASE_NATIVE_CLASS_LIST[] = {
     NATIVE_CLASS("flint/drawing/ImageDecoder",           imageDecoderMethods),
     NATIVE_CLASS("flint/drawing/Rgb565Graphics",         rgb565GraphicsMethods),
     NATIVE_CLASS("flint/drawing/Rgb565Graphics$Factory", rgb565GraphicsFactoryMethods),
+    NATIVE_CLASS("flint/drawing/Argb8888Image",          argb8888ImageMethods),
+    NATIVE_CLASS("flint/drawing/Argb8888Graphics",       argb8888GraphicsMethods),
+    NATIVE_CLASS("flint/drawing/Argb8888Graphics$Factory", argb8888GraphicsFactoryMethods),
 };
 
 JNMPtr NativeClass::findNativeMethod(MethodInfo *methodInfo) {

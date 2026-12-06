@@ -45,3 +45,39 @@ jobject NativeImageDecoder_DecodePngToRgb565(FNIEnv *env, jbyteArray imageData, 
         env->freeObject(data);
     return rgb565Img;
 }
+
+/* ---- ARGB8888 ---- */
+jobject NativeImageDecoder_DecodeBmpToArgb8888(FNIEnv *env, jbyteArray imageData, jint off, jint len) {
+    // TODO: no BMP decoder exists in this tree (matches DecodeBmpToRgb565).
+    return NULL;
+}
+
+jobject NativeImageDecoder_DecodePngToArgb8888(FNIEnv *env, jbyteArray imageData, jint off, jint len) {
+    PngDecoder decoder;
+
+    if (!decoder.setImageData((uint8_t *)&imageData->getData()[off], len)) {
+        throwImageFormatException(env, "Png file format error");
+        return NULL;
+    }
+
+    uint32_t pixels = (uint32_t)decoder.getWidth() * (uint32_t)decoder.getHeight();
+    jbyteArray data = env->newByteArray(pixels * 4);
+    if (data == NULL) return NULL;
+
+    if (!decoder.decodeToArgb8888((uint32_t *)data->getData())) {
+        env->freeObject(data);
+        throwImageFormatException(env, "Png file format error");
+        return NULL;
+    }
+
+    jobject img = env->newObject(env->findClass("flint/drawing/Argb8888Image"));
+    if (img != NULL) {
+        img->getFieldByIndex(0)->setInt32(decoder.hasAlpha());
+        img->getFieldByIndex(1)->setInt32(decoder.getWidth());
+        img->getFieldByIndex(2)->setInt32(decoder.getHeight());
+        img->getFieldByIndex(3)->setObj(data);
+    }
+    else
+        env->freeObject(data);
+    return img;
+}

@@ -1,149 +1,127 @@
-
 #include <string.h>
-#include "flint_rgb565_gfx.h"
+#include "flint_sw_gfx.h"
 #include "flint_fixed_point.h"
 
-#define BLEND(_pixel, _alpha, _fg) do {                                 \
-    uint32_t bg = __builtin_bswap16(*(_pixel));                         \
-    bg = (bg | (bg << 16)) & 0x07E0F81F;                                \
-    bg += (((_fg) - bg) * (_alpha)) >> 5;                               \
-    bg &= 0x07E0F81F;                                                   \
-    bg = (bg | (bg >> 16));                                             \
-    *(_pixel) = __builtin_bswap16(bg);                                  \
-} while (0)
+template <class T>
+Gfx<T>::Gfx(int32_t w, int32_t h, int32_t clipX1, int32_t clipY1, int32_t clipX2, int32_t clipY2, uint8_t *data) :
+width(w), height(h), clipX1(clipX1), clipY1(clipY1), clipX2(clipX2), clipY2(clipY2), data(data) {
 
-static inline __attribute__((always_inline)) void fill16(uint16_t *p, uint32_t n, uint16_t color) {
-    if (n >= 16 && (uint8_t)color == (uint8_t)(color >> 8)) {
-        memset(p, (uint8_t)color, n * 2);
-        return;
-    }
-    if (((uintptr_t)p & 2) && n) {
-        *p++ = color;
-        n--;
-    }
-    uint32_t c32 = color | ((uint32_t)color << 16);
-    uint32_t *p32 = (uint32_t *)p;
-    for (uint32_t i = n >> 1; i > 0; i--) *p32++ = c32;
-    if (n & 1) *(uint16_t *)p32 = color;
 }
 
-static inline bool isVisible(Rgb565Gfx *g, int32_t x, int32_t y, int32_t w, int32_t h) {
+
+template <class T>
+void Gfx<T>::blendPixel(uint8_t alpha, uint32_t color, int32_t x, int32_t y) {
+    if (clipX1 <= x && x <= clipX2 && clipY1 <= y && y <= clipY2) {
+        Pixel *p = &((Pixel *)data)[y * width + x];
+        T::blend(p, alpha, T::blendColor(color));
+    }
+}
+
+template <class T>
+void Gfx<T>::blendHLine(uint8_t alpha, uint32_t color, int32_t x1, int32_t x2, int32_t y) {
+    if (clipY1 <= y && y <= clipY2) {
+        x1 = GFX_MAX(clipX1, x1);
+        x2 = GFX_MIN(clipX2, x2);
+        if (x1 > x2) return;
+
+        Pixel *p = &((Pixel *)data)[y * width + x1];
+        Pixel *end = &((Pixel *)data)[y * width + x2];
+        if (alpha == T::ALPHA_OPAQUE)
+            T::fill(p, x2 - x1 + 1, T::opaque(color));
+        else {
+            uint32_t fg = T::blendColor(color);
+            for (; p <= end; p++) T::blend(p, alpha, fg);
+        }
+    }
+}
+
+template <class T>
+void Gfx<T>::blendVLine(uint8_t alpha, uint32_t color, int32_t y1, int32_t y2, int32_t x) {
+    if (clipX1 <= x && x <= clipX2) {
+        y1 = GFX_MAX(clipY1, y1);
+        y2 = GFX_MIN(clipY2, y2);
+        if (y1 > y2) return;
+
+        Pixel *p = &((Pixel *)data)[y1 * width + x];
+        Pixel *end = &((Pixel *)data)[y2 * width + x];
+        if (alpha == T::ALPHA_OPAQUE)
+            for (; p <= end; p += width) *p = T::opaque(color);
+        else {
+            uint32_t fg = T::blendColor(color);
+            for (; p <= end; p += width) T::blend(p, alpha, fg);
+        }
+    }
+}
+
+template <class T>
+void Gfx<T>::blendRect(uint8_t alpha, uint32_t color, int32_t x1, int32_t y1, int32_t x2, int32_t y2) {
+    x1 = GFX_MAX(clipX1, x1);
+    x2 = GFX_MIN(clipX2, x2);
+    if (x1 > x2) return;
+
+    y1 = GFX_MAX(clipY1, y1);
+    y2 = GFX_MIN(clipY2, y2);
+    if (y1 > y2) return;
+
+    if (alpha == T::ALPHA_OPAQUE) {
+        Pixel opaque = T::opaque(color);
+        if (x1 == x2) {
+            Pixel *p = &((Pixel *)data)[y1 * width + x1];
+            Pixel *end = &((Pixel *)data)[y2 * width + x1];
+            for (; p <= end; p += width) *p = opaque;
+        }
+        else if (x1 == 0 && x2 == width - 1)
+            T::fill(&((Pixel *)data)[y1 * width], (y2 - y1 + 1) * width, opaque);
+        else {
+            Pixel *p = &((Pixel *)data)[y1 * width + x1];
+            uint32_t n = x2 - x1 + 1;
+            for (int32_t y = y1; y <= y2; y++, p += width) T::fill(p, n, opaque);
+        }
+    }
+    else {
+        uint32_t fg = T::blendColor(color);
+        if (x1 == x2) {
+            Pixel *p = &((Pixel *)data)[y1 * width + x1];
+            Pixel *end = &((Pixel *)data)[y2 * width + x1];
+            for (; p <= end; p += width) T::blend(p, alpha, fg);
+        }
+        else for (int32_t y = y1; y <= y2; y++) {
+            Pixel *p = &((Pixel *)data)[y * width + x1];
+            Pixel *end = &((Pixel *)data)[y * width + x2];
+            for (; p <= end; p++) T::blend(p, alpha, fg);
+        }
+    }
+}
+
+template <class T>
+static inline bool isVisible(Gfx<T> *g, int32_t x, int32_t y, int32_t w, int32_t h) {
     if (x > g->clipX2 || (x + w) <= g->clipX1) return false;
     if (y > g->clipY2 || (y + h) <= g->clipY1) return false;
     return true;
 }
 
-class Rgb565GfxHelper : public Rgb565Gfx {
-public:
-    inline __attribute__((always_inline)) void blendPixel(uint8_t alpha, uint16_t color, int32_t x, int32_t y) {
-        if (clipX1 <= x && x <= clipX2 && clipY1 <= y && y <= clipY2) {
-            uint32_t fg = __builtin_bswap16(color);
-            fg = (fg | (fg << 16)) & 0x07E0F81F;
-            uint16_t *p = &((uint16_t *)data)[y * width + x];
-            BLEND(p, alpha, fg);
-        }
-    }
-
-    void blendHLine(uint8_t alpha, uint16_t color, int32_t x1, int32_t x2, int32_t y) {
-        if (clipY1 <= y && y <= clipY2) {
-            x1 = GFX_MAX(clipX1, x1);
-            x2 = GFX_MIN(clipX2, x2);
-            if (x1 > x2) return;
-
-            uint16_t *p = &((uint16_t *)data)[y * width + x1];
-            uint16_t *end = &((uint16_t *)data)[y * width + x2];
-            if (alpha == 32)
-                fill16(p, x2 - x1 + 1, color);
-            else {
-                uint32_t fg = __builtin_bswap16(color);
-                fg = (fg | (fg << 16)) & 0x07E0F81F;
-                for (; p <= end; p++) BLEND(p, alpha, fg);
-            }
-        }
-    }
-
-    void blendVLine(uint8_t alpha, uint16_t color, int32_t y1, int32_t y2, int32_t x) {
-        if (clipX1 <= x && x <= clipX2) {
-            y1 = GFX_MAX(clipY1, y1);
-            y2 = GFX_MIN(clipY2, y2);
-            if (y1 > y2) return;
-
-            uint16_t *p = &((uint16_t *)data)[y1 * width + x];
-            uint16_t *end = &((uint16_t *)data)[y2 * width + x];
-            if (alpha == 32)
-                for (; p <= end; p += width) *p = color;
-            else {
-                uint32_t fg = __builtin_bswap16(color);
-                fg = (fg | (fg << 16)) & 0x07E0F81F;
-                for (; p <= end; p += width) BLEND(p, alpha, fg);
-            }
-        }
-    }
-
-    void blendRect(uint8_t alpha, uint16_t color, int32_t x1, int32_t y1, int32_t x2, int32_t y2) {
-        x1 = GFX_MAX(clipX1, x1);
-        x2 = GFX_MIN(clipX2, x2);
-        if (x1 > x2) return;
-
-        y1 = GFX_MAX(clipY1, y1);
-        y2 = GFX_MIN(clipY2, y2);
-        if (y1 > y2) return;
-
-        if (alpha == 32) {
-            if (x1 == x2) {
-                uint16_t *p = &((uint16_t *)data)[y1 * width + x1];
-                uint16_t *end = &((uint16_t *)data)[y2 * width + x1];
-                for (; p <= end; p += width) *p = color;
-            }
-            else if (x1 == 0 && x2 == width - 1)
-                fill16(&((uint16_t *)data)[y1 * width], (y2 - y1 + 1) * width, color);
-            else {
-                uint16_t *p = &((uint16_t *)data)[y1 * width + x1];
-                uint32_t n = x2 - x1 + 1;
-                for (int32_t y = y1; y <= y2; y++, p += width) fill16(p, n, color);
-            }
-        }
-        else {
-            uint32_t fg = __builtin_bswap16(color);
-            fg = (fg | (fg << 16)) & 0x07E0F81F;
-            if (x1 == x2) {
-                uint16_t *p = &((uint16_t *)data)[y1 * width + x1];
-                uint16_t *end = &((uint16_t *)data)[y2 * width + x1];
-                for (; p <= end; p += width) BLEND(p, alpha, fg);
-            }
-            else for (int32_t y = y1; y <= y2; y++) {
-                uint16_t *p = &((uint16_t *)data)[y * width + x1];
-                uint16_t *end = &((uint16_t *)data)[y * width + x2];
-                for (; p <= end; p++) BLEND(p, alpha, fg);
-            }
-        }
-    }
-};
-
-Rgb565Gfx::Rgb565Gfx(int32_t w, int32_t h, int32_t clipX1, int32_t clipY1, int32_t clipX2, int32_t clipY2, uint8_t *data) :
-width(w), height(h), clipX1(clipX1), clipY1(clipY1), clipX2(clipX2), clipY2(clipY2), data(data) {
-
+template <class T>
+void Gfx<T>::clear(uint32_t color) {
+    T::fill((Pixel *)data, width * height, T::opaque(color));
 }
 
-void Rgb565Gfx::clear(uint32_t color) {
-    fill16((uint16_t *)data, width * height, (uint16_t)color);
+template <class T>
+void Gfx<T>::clear(uint32_t color, int32_t x, int32_t y, int32_t w, int32_t h) {
+    blendRect(0x20, color, x, y, x + w - 1, y + h - 1);
 }
 
-void Rgb565Gfx::clear(uint32_t color, int32_t x, int32_t y, int32_t w, int32_t h) {
-    ((Rgb565GfxHelper *)this)->blendRect(0x20, color, x, y, x + w - 1, y + h - 1);
-}
-
-void Rgb565Gfx::drawLine(uint32_t color, int32_t x1, int32_t y1, int32_t x2, int32_t y2) {
+template <class T>
+void Gfx<T>::drawLine(uint32_t color, int32_t x1, int32_t y1, int32_t x2, int32_t y2) {
     if (x1 == x2 && y1 == y2)
         return;
     uint8_t alpha = ((color >> 24) + 4) >> 3;
     if (y1 == y2) {
         if (x1 > x2) GFX_SWAP(x1, x2);
-        ((Rgb565GfxHelper *)this)->blendHLine(alpha, color, x1, x2, y1);
+        blendHLine(alpha, color, x1, x2, y1);
     }
     else if (x1 == x2) {
         if (y1 > y2) GFX_SWAP(y1, y2);
-        ((Rgb565GfxHelper *)this)->blendVLine(alpha, color, y1, y2, x1);
+        blendVLine(alpha, color, y1, y2, x1);
     }
     else {
         int32_t err = 0;
@@ -158,8 +136,8 @@ void Rgb565Gfx::drawLine(uint32_t color, int32_t x1, int32_t y1, int32_t x2, int
             int32_t y = y1;
             for (int32_t x = x1; x <= x2; x++) {
                 uint8_t a = err * alpha / dx;
-                ((Rgb565GfxHelper *)this)->blendPixel(alpha - a, color, x, y);
-                ((Rgb565GfxHelper *)this)->blendPixel(a, color, x, y - ystep);
+                blendPixel(alpha - a, color, x, y);
+                blendPixel(a, color, x, y - ystep);
                 err -= dy;
                 if (err < 0) {
                     y += ystep;
@@ -176,8 +154,8 @@ void Rgb565Gfx::drawLine(uint32_t color, int32_t x1, int32_t y1, int32_t x2, int
             int32_t x = x1;
             for (int32_t y = y1; y <= y2; y++) {
                 uint8_t a = err * alpha / dy;
-                ((Rgb565GfxHelper *)this)->blendPixel(alpha - a, color, x, y);
-                ((Rgb565GfxHelper *)this)->blendPixel(a, color, x - xstep, y);
+                blendPixel(alpha - a, color, x, y);
+                blendPixel(a, color, x - xstep, y);
                 err -= dx;
                 if (err < 0) {
                     x += xstep;
@@ -188,7 +166,8 @@ void Rgb565Gfx::drawLine(uint32_t color, int32_t x1, int32_t y1, int32_t x2, int
     }
 }
 
-void Rgb565Gfx::drawRect(uint32_t color, int32_t x, int32_t y, int32_t w, int32_t h) {
+template <class T>
+void Gfx<T>::drawRect(uint32_t color, int32_t x, int32_t y, int32_t w, int32_t h) {
     if (!isVisible(this, x, y, w, h)) return;
     uint8_t alpha = ((color >> 24) + 4) >> 3;
 
@@ -202,18 +181,19 @@ void Rgb565Gfx::drawRect(uint32_t color, int32_t x, int32_t y, int32_t w, int32_
     int32_t xi2 = x + w;
     int32_t yi2 = y + h;
 
-    ((Rgb565GfxHelper *)this)->blendRect(alpha, color, xo1, yo1, xo2, yi1);
-    ((Rgb565GfxHelper *)this)->blendRect(alpha, color, xo1, yi2, xo2, yo2);
+    blendRect(alpha, color, xo1, yo1, xo2, yi1);
+    blendRect(alpha, color, xo1, yi2, xo2, yo2);
 
     yi1++;
     yi2--;
 
-    ((Rgb565GfxHelper *)this)->blendRect(alpha, color, xo1, yi1, xi1, yi2);
-    ((Rgb565GfxHelper *)this)->blendRect(alpha, color, xi2, yi1, xo2, yi2);
+    blendRect(alpha, color, xo1, yi1, xi1, yi2);
+    blendRect(alpha, color, xi2, yi1, xo2, yi2);
 }
 
-void Rgb565Gfx::fillRect(uint32_t color, int32_t x, int32_t y, int32_t w, int32_t h) {
-    ((Rgb565GfxHelper *)this)->blendRect(((color >> 24) + 4) >> 3, color, x, y, x + w - 1, y + h - 1);
+template <class T>
+void Gfx<T>::fillRect(uint32_t color, int32_t x, int32_t y, int32_t w, int32_t h) {
+    blendRect(((color >> 24) + 4) >> 3, color, x, y, x + w - 1, y + h - 1);
 }
 
 static void radiusAdjustment(int32_t w, int32_t h, int32_t &r1, int32_t &r2, int32_t &r3, int32_t &r4) {
@@ -230,7 +210,8 @@ static void radiusAdjustment(int32_t w, int32_t h, int32_t &r1, int32_t &r2, int
     }
 }
 
-static void plotH2(Rgb565Gfx *g, uint32_t color, FP cx, int32_t cy, FP x) {
+template <class T>
+static void plotH2(Gfx<T> *g, uint32_t color, FP cx, int32_t cy, FP x) {
     uint8_t alpha = ((color >> 24) + 4) >> 3;
     FP px1 = cx - x;
     FP px2 = cx + x;
@@ -241,15 +222,16 @@ static void plotH2(Rgb565Gfx *g, uint32_t color, FP cx, int32_t cy, FP x) {
     uint8_t ao2 = px2.fraction(alpha);
     uint8_t ai2 = alpha - ao2;
 
-    ((Rgb565GfxHelper *)g)->blendPixel(ao1, color, px1, cy);
-    if (ao2 > 0) ((Rgb565GfxHelper *)g)->blendPixel(ao2, color, px2, cy);
+    g->blendPixel(ao1, color, px1, cy);
+    if (ao2 > 0) g->blendPixel(ao2, color, px2, cy);
     ++px1;
     --px2;
-    if (ai1 > 0) ((Rgb565GfxHelper *)g)->blendPixel(ai1, color, px1, cy);
-    ((Rgb565GfxHelper *)g)->blendPixel(ai2, color, px2, cy);
+    if (ai1 > 0) g->blendPixel(ai1, color, px1, cy);
+    g->blendPixel(ai2, color, px2, cy);
 }
 
-static void plotH4(Rgb565Gfx *g, uint32_t color, FP cx, FP cy, FP x, FP y) {
+template <class T>
+static void plotH4(Gfx<T> *g, uint32_t color, FP cx, FP cy, FP x, FP y) {
     uint8_t alpha = ((color >> 24) + 4) >> 3;
     FP px1 = cx - x;
     FP px2 = cx + x;
@@ -262,23 +244,24 @@ static void plotH4(Rgb565Gfx *g, uint32_t color, FP cx, FP cy, FP x, FP y) {
     uint8_t ao2 = px2.fraction(alpha);
     uint8_t ai2 = alpha - ao2;
 
-    ((Rgb565GfxHelper *)g)->blendPixel(ao1, color, px1, py1);
-    ((Rgb565GfxHelper *)g)->blendPixel(ao1, color, px1, py2);
+    g->blendPixel(ao1, color, px1, py1);
+    g->blendPixel(ao1, color, px1, py2);
     if (ao2 > 0) {
-        ((Rgb565GfxHelper *)g)->blendPixel(ao2, color, px2, py1);
-        ((Rgb565GfxHelper *)g)->blendPixel(ao2, color, px2, py2);
+        g->blendPixel(ao2, color, px2, py1);
+        g->blendPixel(ao2, color, px2, py2);
     }
     ++px1;
     --px2;
     if (ai1 > 0) {
-        ((Rgb565GfxHelper *)g)->blendPixel(ai1, color, px1, py1);
-        ((Rgb565GfxHelper *)g)->blendPixel(ai1, color, px1, py2);
+        g->blendPixel(ai1, color, px1, py1);
+        g->blendPixel(ai1, color, px1, py2);
     }
-    ((Rgb565GfxHelper *)g)->blendPixel(ai2, color, px2, py1);
-    ((Rgb565GfxHelper *)g)->blendPixel(ai2, color, px2, py2);
+    g->blendPixel(ai2, color, px2, py1);
+    g->blendPixel(ai2, color, px2, py2);
 }
 
-static void plotV2(Rgb565Gfx *g, uint32_t color, int32_t cx, FP cy, FP y) {
+template <class T>
+static void plotV2(Gfx<T> *g, uint32_t color, int32_t cx, FP cy, FP y) {
     uint8_t alpha = ((color >> 24) + 4) >> 3;
     FP py1 = cy - y;
     FP py2 = cy + y;
@@ -289,15 +272,16 @@ static void plotV2(Rgb565Gfx *g, uint32_t color, int32_t cx, FP cy, FP y) {
     uint8_t ao2 = py2.fraction(alpha);
     uint8_t ai2 = alpha - ao2;
 
-    ((Rgb565GfxHelper *)g)->blendPixel(ao1, color, cx, py1);
-    if (ao2 > 0) ((Rgb565GfxHelper *)g)->blendPixel(ao2, color, cx, py2);
+    g->blendPixel(ao1, color, cx, py1);
+    if (ao2 > 0) g->blendPixel(ao2, color, cx, py2);
     ++py1;
     --py2;
-    if (ai1 > 0) ((Rgb565GfxHelper *)g)->blendPixel(ai1, color, cx, py1);
-    ((Rgb565GfxHelper *)g)->blendPixel(ai2, color, cx, py2);
+    if (ai1 > 0) g->blendPixel(ai1, color, cx, py1);
+    g->blendPixel(ai2, color, cx, py2);
 }
 
-static void plotV4(Rgb565Gfx *g, uint32_t color, FP cx, FP cy, FP x, FP y) {
+template <class T>
+static void plotV4(Gfx<T> *g, uint32_t color, FP cx, FP cy, FP x, FP y) {
     uint8_t alpha = ((color >> 24) + 4) >> 3;
     int32_t px1 = cx - x;
     int32_t px2 = cx + x;
@@ -310,23 +294,24 @@ static void plotV4(Rgb565Gfx *g, uint32_t color, FP cx, FP cy, FP x, FP y) {
     uint8_t ao2 = py2.fraction(alpha);
     uint8_t ai2 = alpha - ao2;
 
-    ((Rgb565GfxHelper *)g)->blendPixel(ao1, color, px1, py1);
-    ((Rgb565GfxHelper *)g)->blendPixel(ao1, color, px2, py1);
+    g->blendPixel(ao1, color, px1, py1);
+    g->blendPixel(ao1, color, px2, py1);
     if (ao2 > 0) {
-        ((Rgb565GfxHelper *)g)->blendPixel(ao2, color, px1, py2);
-        ((Rgb565GfxHelper *)g)->blendPixel(ao2, color, px2, py2);
+        g->blendPixel(ao2, color, px1, py2);
+        g->blendPixel(ao2, color, px2, py2);
     }
     ++py1;
     --py2;
     if (ai1 > 0) {
-        ((Rgb565GfxHelper *)g)->blendPixel(ai1, color, px1, py1);
-        ((Rgb565GfxHelper *)g)->blendPixel(ai1, color, px2, py1);
+        g->blendPixel(ai1, color, px1, py1);
+        g->blendPixel(ai1, color, px2, py1);
     }
-    ((Rgb565GfxHelper *)g)->blendPixel(ai2, color, px1, py2);
-    ((Rgb565GfxHelper *)g)->blendPixel(ai2, color, px2, py2);
+    g->blendPixel(ai2, color, px1, py2);
+    g->blendPixel(ai2, color, px2, py2);
 }
 
-void Rgb565Gfx::drawCircle(uint32_t color, int32_t x, int32_t y, uint32_t d) {
+template <class T>
+void Gfx<T>::drawCircle(uint32_t color, int32_t x, int32_t y, uint32_t d) {
     if (!isVisible(this, x, y, d, d)) return;
     d++;
     FP cx = x + (FP)d / (int32_t)2;
@@ -367,7 +352,8 @@ static inline __attribute__((always_inline)) FP mulQ24(FP x, int64_t k) {
     return FP::fromRaw((int32_t)(((int64_t)x.raw() * k) >> 24));
 }
 
-void Rgb565Gfx::drawEllipse(uint32_t color, int32_t x, int32_t y, uint32_t w, uint32_t h) {
+template <class T>
+void Gfx<T>::drawEllipse(uint32_t color, int32_t x, int32_t y, uint32_t w, uint32_t h) {
     if (w == h) return drawCircle(color, x, y, w);
     if (!isVisible(this, x, y, w, h)) return;
     w++;
@@ -404,50 +390,56 @@ void Rgb565Gfx::drawEllipse(uint32_t color, int32_t x, int32_t y, uint32_t w, ui
     }
 }
 
-static void drawHLineAA(Rgb565Gfx *g, uint32_t color, FP x1, FP x2, int32_t y) {
+template <class T>
+static void drawHLineAA(Gfx<T> *g, uint32_t color, FP x1, FP x2, int32_t y) {
     uint8_t alpha = ((color >> 24) + 4) >> 3;
     uint8_t a1 = alpha - x1.fraction(alpha);
     uint8_t a2 = x2.fraction(alpha);
     int32_t px1 = x1;
     int32_t px2 = x2;
-    ((Rgb565GfxHelper *)g)->blendHLine(alpha, color, px1 + 1, px2 - 1, y);
-    if (a1 > 0) ((Rgb565GfxHelper *)g)->blendPixel(a1, color, px1, y);
-    if (a2 > 0) ((Rgb565GfxHelper *)g)->blendPixel(a2, color, px2, y);
+    g->blendHLine(alpha, color, px1 + 1, px2 - 1, y);
+    if (a1 > 0) g->blendPixel(a1, color, px1, y);
+    if (a2 > 0) g->blendPixel(a2, color, px2, y);
 }
 
-static void drawHLineAA(Rgb565Gfx *g, uint32_t color, FP x1, int32_t x2, int32_t y) {
+template <class T>
+static void drawHLineAA(Gfx<T> *g, uint32_t color, FP x1, int32_t x2, int32_t y) {
     int32_t px1 = x1;
     uint8_t alpha = ((color >> 24) + 4) >> 3;
     uint8_t a1 = alpha - x1.fraction(alpha);
-    ((Rgb565GfxHelper *)g)->blendHLine(alpha, color, px1 + 1, x2, y);
-    if (a1 > 0) ((Rgb565GfxHelper *)g)->blendPixel(a1, color, px1, y);
+    g->blendHLine(alpha, color, px1 + 1, x2, y);
+    if (a1 > 0) g->blendPixel(a1, color, px1, y);
 }
 
-static void drawHLineAA(Rgb565Gfx *g, uint32_t color, int32_t x1, FP x2, int32_t y) {
+template <class T>
+static void drawHLineAA(Gfx<T> *g, uint32_t color, int32_t x1, FP x2, int32_t y) {
     int32_t px2 = x2;
     uint8_t alpha = ((color >> 24) + 4) >> 3;
     uint8_t a2 = x2.fraction(alpha);
-    ((Rgb565GfxHelper *)g)->blendHLine(alpha, color, x1, px2 - 1, y);
-    if (a2 > 0) ((Rgb565GfxHelper *)g)->blendPixel(a2, color, px2, y);
+    g->blendHLine(alpha, color, x1, px2 - 1, y);
+    if (a2 > 0) g->blendPixel(a2, color, px2, y);
 }
 
-static void drawVLineAA(Rgb565Gfx *g, uint32_t color, FP y1, int32_t y2, int32_t x) {
+template <class T>
+static void drawVLineAA(Gfx<T> *g, uint32_t color, FP y1, int32_t y2, int32_t x) {
     uint8_t alpha = ((color >> 24) + 4) >> 3;
     uint8_t a1 = alpha - y1.fraction(alpha);
     int32_t py = y1;
-    ((Rgb565GfxHelper *)g)->blendVLine(alpha, color, py + 1, y2, x);
-    if (a1 > 0) ((Rgb565GfxHelper *)g)->blendPixel(a1, color, x, py);
+    g->blendVLine(alpha, color, py + 1, y2, x);
+    if (a1 > 0) g->blendPixel(a1, color, x, py);
 }
 
-static void drawVLineAA(Rgb565Gfx *g, uint32_t color, int32_t y1, FP y2, int32_t x) {
+template <class T>
+static void drawVLineAA(Gfx<T> *g, uint32_t color, int32_t y1, FP y2, int32_t x) {
     uint8_t alpha = ((color >> 24) + 4) >> 3;
     uint8_t a2 = y2.fraction(alpha);
     int32_t py = y2;
-    ((Rgb565GfxHelper *)g)->blendVLine(alpha, color, y1, py - 1, x);
-    if (a2 > 0) ((Rgb565GfxHelper *)g)->blendPixel(a2, color, x, py);
+    g->blendVLine(alpha, color, y1, py - 1, x);
+    if (a2 > 0) g->blendPixel(a2, color, x, py);
 }
 
-static void fillEllipseHLine2(Rgb565Gfx *g, uint32_t color, FP cx, FP cy, FP x, FP y) {
+template <class T>
+static void fillEllipseHLine2(Gfx<T> *g, uint32_t color, FP cx, FP cy, FP x, FP y) {
     FP fx1 = cx - x;
     FP fx2 = cx + x;
     int32_t px1 = fx1;
@@ -459,34 +451,36 @@ static void fillEllipseHLine2(Rgb565Gfx *g, uint32_t color, FP cx, FP cy, FP x, 
     uint8_t a1 = alpha - fx1.fraction(alpha);
     uint8_t a2 = fx2.fraction(alpha);
 
-    ((Rgb565GfxHelper *)g)->blendHLine(alpha, color, px1 + 1, px2 - 1, py1);
-    if (a1 > 0) ((Rgb565GfxHelper *)g)->blendPixel(a1, color, px1, py1);
-    if (a2 > 0) ((Rgb565GfxHelper *)g)->blendPixel(a2, color, px2, py1);
+    g->blendHLine(alpha, color, px1 + 1, px2 - 1, py1);
+    if (a1 > 0) g->blendPixel(a1, color, px1, py1);
+    if (a2 > 0) g->blendPixel(a2, color, px2, py1);
 
-    ((Rgb565GfxHelper *)g)->blendHLine(alpha, color, px1 + 1, px2 - 1, py2);
-    if (a1 > 0) ((Rgb565GfxHelper *)g)->blendPixel(a1, color, px1, py2);
-    if (a2 > 0) ((Rgb565GfxHelper *)g)->blendPixel(a2, color, px2, py2);
+    g->blendHLine(alpha, color, px1 + 1, px2 - 1, py2);
+    if (a1 > 0) g->blendPixel(a1, color, px1, py2);
+    if (a2 > 0) g->blendPixel(a2, color, px2, py2);
 }
 
-static void fillEllipseVLine2(Rgb565Gfx *g, uint32_t color, int32_t cx, FP cy, FP yo, FP yi) {
+template <class T>
+static void fillEllipseVLine2(Gfx<T> *g, uint32_t color, int32_t cx, FP cy, FP yo, FP yi) {
     uint8_t alpha = ((color >> 24) + 4) >> 3;
 
     FP fyo = cy - yo;
     int32_t pyo = fyo;
     int32_t pyi = cy - yi;
     uint8_t ao = alpha - fyo.fraction(alpha);
-    ((Rgb565GfxHelper *)g)->blendVLine(alpha, color, pyo + 1, pyi, cx);
-    if (ao > 0) ((Rgb565GfxHelper *)g)->blendPixel(ao, color, cx, pyo);
+    g->blendVLine(alpha, color, pyo + 1, pyi, cx);
+    if (ao > 0) g->blendPixel(ao, color, cx, pyo);
 
     fyo = cy + yo;
     pyo = fyo;
     pyi = cy + yi;
     ao = fyo.fraction(alpha);
-    ((Rgb565GfxHelper *)g)->blendVLine(alpha, color, pyi, pyo - 1, cx);
-    if (ao > 0) ((Rgb565GfxHelper *)g)->blendPixel(ao, color, cx, pyo);
+    g->blendVLine(alpha, color, pyi, pyo - 1, cx);
+    if (ao > 0) g->blendPixel(ao, color, cx, pyo);
 }
 
-static void fillEllipseVLine4(Rgb565Gfx *g, uint32_t color, FP cx, FP cy, FP yo, FP yi, FP x) {
+template <class T>
+static void fillEllipseVLine4(Gfx<T> *g, uint32_t color, FP cx, FP cy, FP yo, FP yi, FP x) {
     uint8_t alpha = ((color >> 24) + 4) >> 3;
     int32_t px1 = cx - x;
     int32_t px2 = cx + x;
@@ -495,26 +489,27 @@ static void fillEllipseVLine4(Rgb565Gfx *g, uint32_t color, FP cx, FP cy, FP yo,
     int32_t pyo = fyo;
     int32_t pyi = cy - yi;
     uint8_t ao = alpha - fyo.fraction(alpha);
-    ((Rgb565GfxHelper *)g)->blendVLine(alpha, color, pyo + 1, pyi, px1);
-    ((Rgb565GfxHelper *)g)->blendVLine(alpha, color, pyo + 1, pyi, px2);
+    g->blendVLine(alpha, color, pyo + 1, pyi, px1);
+    g->blendVLine(alpha, color, pyo + 1, pyi, px2);
     if (ao > 0) {
-        ((Rgb565GfxHelper *)g)->blendPixel(ao, color, px1, pyo);
-        ((Rgb565GfxHelper *)g)->blendPixel(ao, color, px2, pyo);
+        g->blendPixel(ao, color, px1, pyo);
+        g->blendPixel(ao, color, px2, pyo);
     }
 
     fyo = cy + yo;
     pyo = fyo;
     pyi = cy + yi;
     ao = fyo.fraction(alpha);
-    ((Rgb565GfxHelper *)g)->blendVLine(alpha, color, pyi, pyo - 1, px1);
-    ((Rgb565GfxHelper *)g)->blendVLine(alpha, color, pyi, pyo - 1, px2);
+    g->blendVLine(alpha, color, pyi, pyo - 1, px1);
+    g->blendVLine(alpha, color, pyi, pyo - 1, px2);
     if (ao > 0) {
-        ((Rgb565GfxHelper *)g)->blendPixel(ao, color, px1, pyo);
-        ((Rgb565GfxHelper *)g)->blendPixel(ao, color, px2, pyo);
+        g->blendPixel(ao, color, px1, pyo);
+        g->blendPixel(ao, color, px2, pyo);
     }
 }
 
-void Rgb565Gfx::fillCircle(uint32_t color, int32_t x, int32_t y, uint32_t d) {
+template <class T>
+void Gfx<T>::fillCircle(uint32_t color, int32_t x, int32_t y, uint32_t d) {
     if (!isVisible(this, x, y, d, d)) return;
     FP r = (FP)d / (int32_t)2;
     FP cx = x + r;
@@ -547,7 +542,8 @@ void Rgb565Gfx::fillCircle(uint32_t color, int32_t x, int32_t y, uint32_t d) {
     if (d & 1) fillEllipseVLine2(this, color, cx, cy, r, yo0);
 }
 
-void Rgb565Gfx::fillEllipse(uint32_t color, int32_t x, int32_t y, uint32_t w, uint32_t h) {
+template <class T>
+void Gfx<T>::fillEllipse(uint32_t color, int32_t x, int32_t y, uint32_t w, uint32_t h) {
     if (w == h) return fillCircle(color, x, y, w);
     if (w == 0 || h == 0) return;
     if (!isVisible(this, x, y, w, h)) return;
@@ -589,7 +585,8 @@ void Rgb565Gfx::fillEllipse(uint32_t color, int32_t x, int32_t y, uint32_t w, ui
     if (w & 1) fillEllipseVLine2(this, color, cx, cy, b, yo0);
 }
 
-static void drawQuarterCircle1(Rgb565Gfx *g, uint32_t color, int32_t x, int32_t y, int32_t r) {
+template <class T>
+static void drawQuarterCircle1(Gfx<T> *g, uint32_t color, int32_t x, int32_t y, int32_t r) {
     if (!isVisible(g, x, y, r, r)) return;
 
     uint8_t alpha = ((color >> 24) + 4) >> 3;
@@ -607,8 +604,8 @@ static void drawQuarterCircle1(Rgb565Gfx *g, uint32_t color, int32_t x, int32_t 
             uint8_t ai = (cx - xo).fraction(alpha);
             uint8_t ao = alpha - ai;
             int32_t px = cx - xo;
-            ((Rgb565GfxHelper *)g)->blendPixel(ao, color, px, py);
-            if (ai > 0) ((Rgb565GfxHelper *)g)->blendPixel(ai, color, px + 1, py);
+            g->blendPixel(ao, color, px, py);
+            if (ai > 0) g->blendPixel(ai, color, px + 1, py);
         }
         else break;
         ++yo;
@@ -622,12 +619,13 @@ static void drawQuarterCircle1(Rgb565Gfx *g, uint32_t color, int32_t x, int32_t 
         uint8_t ao = alpha - ai;
         int32_t px = cx - xo;
         int32_t py = cy - yo;
-        ((Rgb565GfxHelper *)g)->blendPixel(ao, color, px, py);
-        if (ai > 0) ((Rgb565GfxHelper *)g)->blendPixel(ai, color, px, py + 1);
+        g->blendPixel(ao, color, px, py);
+        if (ai > 0) g->blendPixel(ai, color, px, py + 1);
     }
 }
 
-static void drawQuarterCircle2(Rgb565Gfx *g, uint32_t color, int32_t x, int32_t y, int32_t r) {
+template <class T>
+static void drawQuarterCircle2(Gfx<T> *g, uint32_t color, int32_t x, int32_t y, int32_t r) {
     if (!isVisible(g, x, y, r, r)) return;
 
     uint8_t alpha = ((color >> 24) + 4) >> 3;
@@ -645,8 +643,8 @@ static void drawQuarterCircle2(Rgb565Gfx *g, uint32_t color, int32_t x, int32_t 
             uint8_t ao = (cx + xo).fraction(alpha);
             uint8_t ai = alpha - ao;
             int32_t px = cx + xo;
-            ((Rgb565GfxHelper *)g)->blendPixel(ao, color, px, py);
-            if (ai > 0) ((Rgb565GfxHelper *)g)->blendPixel(ai, color, px - 1, py);
+            g->blendPixel(ao, color, px, py);
+            if (ai > 0) g->blendPixel(ai, color, px - 1, py);
         }
         else break;
         ++yo;
@@ -660,12 +658,13 @@ static void drawQuarterCircle2(Rgb565Gfx *g, uint32_t color, int32_t x, int32_t 
         uint8_t ao = alpha - ai;
         int32_t px = cx + xo;
         int32_t py = cy - yo;
-        ((Rgb565GfxHelper *)g)->blendPixel(ao, color, px, py);
-        if (ai > 0) ((Rgb565GfxHelper *)g)->blendPixel(ai, color, px, py + 1);
+        g->blendPixel(ao, color, px, py);
+        if (ai > 0) g->blendPixel(ai, color, px, py + 1);
     }
 }
 
-static void drawQuarterCircle3(Rgb565Gfx *g, uint32_t color, int32_t x, int32_t y, int32_t r) {
+template <class T>
+static void drawQuarterCircle3(Gfx<T> *g, uint32_t color, int32_t x, int32_t y, int32_t r) {
     if (!isVisible(g, x, y, r, r)) return;
 
     uint8_t alpha = ((color >> 24) + 4) >> 3;
@@ -683,8 +682,8 @@ static void drawQuarterCircle3(Rgb565Gfx *g, uint32_t color, int32_t x, int32_t 
             uint8_t ao = (cx + xo).fraction(alpha);
             uint8_t ai = alpha - ao;
             int32_t px = cx + xo;
-            ((Rgb565GfxHelper *)g)->blendPixel(ao, color, px, py);
-            if (ai > 0) ((Rgb565GfxHelper *)g)->blendPixel(ai, color, px - 1, py);
+            g->blendPixel(ao, color, px, py);
+            if (ai > 0) g->blendPixel(ai, color, px - 1, py);
         }
         else break;
         ++yo;
@@ -698,12 +697,13 @@ static void drawQuarterCircle3(Rgb565Gfx *g, uint32_t color, int32_t x, int32_t 
         uint8_t ai = alpha - ao;
         int32_t px = cx + xo;
         int32_t py = cy + yo;
-        ((Rgb565GfxHelper *)g)->blendPixel(ao, color, px, py);
-        if (ai > 0) ((Rgb565GfxHelper *)g)->blendPixel(ai, color, px, py - 1);
+        g->blendPixel(ao, color, px, py);
+        if (ai > 0) g->blendPixel(ai, color, px, py - 1);
     }
 }
 
-static void drawQuarterCircle4(Rgb565Gfx *g, uint32_t color, int32_t x, int32_t y, int32_t r) {
+template <class T>
+static void drawQuarterCircle4(Gfx<T> *g, uint32_t color, int32_t x, int32_t y, int32_t r) {
     if (!isVisible(g, x, y, r, r)) return;
 
     uint8_t alpha = ((color >> 24) + 4) >> 3;
@@ -721,8 +721,8 @@ static void drawQuarterCircle4(Rgb565Gfx *g, uint32_t color, int32_t x, int32_t 
             uint8_t ai = (cx - xo).fraction(alpha);
             uint8_t ao = alpha - ai;
             int32_t px = cx - xo;
-            ((Rgb565GfxHelper *)g)->blendPixel(ao, color, px, py);
-            if (ai > 0) ((Rgb565GfxHelper *)g)->blendPixel(ai, color, px + 1, py);
+            g->blendPixel(ao, color, px, py);
+            if (ai > 0) g->blendPixel(ai, color, px + 1, py);
         }
         else break;
         ++yo;
@@ -736,27 +736,29 @@ static void drawQuarterCircle4(Rgb565Gfx *g, uint32_t color, int32_t x, int32_t 
         uint8_t ai = alpha - ao;
         int32_t px = cx - xo;
         int32_t py = cy + yo;
-        ((Rgb565GfxHelper *)g)->blendPixel(ao, color, px, py);
-        if (ai > 0) ((Rgb565GfxHelper *)g)->blendPixel(ai, color, px, py - 1);
+        g->blendPixel(ao, color, px, py);
+        if (ai > 0) g->blendPixel(ai, color, px, py - 1);
     }
 }
 
-void Rgb565Gfx::drawRoundRect(uint32_t color, int32_t x, int32_t y, int32_t w, int32_t h, int32_t r1, int32_t r2, int32_t r3, int32_t r4) {
+template <class T>
+void Gfx<T>::drawRoundRect(uint32_t color, int32_t x, int32_t y, int32_t w, int32_t h, int32_t r1, int32_t r2, int32_t r3, int32_t r4) {
     if (!isVisible(this, x, y, w, h)) return;
     radiusAdjustment(w, h, r1, r2, r3, r4);
 
     uint8_t a1 = ((color >> 24) + 4) >> 3;
-    ((Rgb565GfxHelper *)this)->blendHLine(a1, color, x + r1, x + w - r2, y);
-    ((Rgb565GfxHelper *)this)->blendHLine(a1, color, x + r4, x + w - r3, y + h);
-    ((Rgb565GfxHelper *)this)->blendVLine(a1, color, y + r1, y + h - r4, x);
-    ((Rgb565GfxHelper *)this)->blendVLine(a1, color, y + r2, y + h - r3, x + w);
+    blendHLine(a1, color, x + r1, x + w - r2, y);
+    blendHLine(a1, color, x + r4, x + w - r3, y + h);
+    blendVLine(a1, color, y + r1, y + h - r4, x);
+    blendVLine(a1, color, y + r2, y + h - r3, x + w);
     if (r1 > 0) drawQuarterCircle1(this, color, x, y, r1);
     if (r2 > 0) drawQuarterCircle2(this, color, x + w - r2 + 1, y, r2);
     if (r3 > 0) drawQuarterCircle3(this, color, x + w - r3 + 1, y + h - r3 + 1, r3);
     if (r4 > 0) drawQuarterCircle4(this, color, x, y + h - r4 + 1, r4);
 }
 
-static void fillQuarterCircle1(Rgb565Gfx *g, uint32_t color, int32_t x, int32_t y, int32_t r) {
+template <class T>
+static void fillQuarterCircle1(Gfx<T> *g, uint32_t color, int32_t x, int32_t y, int32_t r) {
     if (!isVisible(g, x, y, r, r)) return;
 
     int32_t cx = x + r;
@@ -783,7 +785,8 @@ static void fillQuarterCircle1(Rgb565Gfx *g, uint32_t color, int32_t x, int32_t 
     }
 }
 
-static void fillQuarterCircle2(Rgb565Gfx *g, uint32_t color, int32_t x, int32_t y, int32_t r) {
+template <class T>
+static void fillQuarterCircle2(Gfx<T> *g, uint32_t color, int32_t x, int32_t y, int32_t r) {
     if (!isVisible(g, x, y, r, r)) return;
 
     int32_t cy = y + r;
@@ -809,7 +812,8 @@ static void fillQuarterCircle2(Rgb565Gfx *g, uint32_t color, int32_t x, int32_t 
     }
 }
 
-static void fillQuarterCircle3(Rgb565Gfx *g, uint32_t color, int32_t x, int32_t y, int32_t r) {
+template <class T>
+static void fillQuarterCircle3(Gfx<T> *g, uint32_t color, int32_t x, int32_t y, int32_t r) {
     if (!isVisible(g, x, y, r, r)) return;
 
     FP aa = r * r;
@@ -833,7 +837,8 @@ static void fillQuarterCircle3(Rgb565Gfx *g, uint32_t color, int32_t x, int32_t 
     }
 }
 
-static void fillQuarterCircle4(Rgb565Gfx *g, uint32_t color, int32_t x, int32_t y, int32_t r) {
+template <class T>
+static void fillQuarterCircle4(Gfx<T> *g, uint32_t color, int32_t x, int32_t y, int32_t r) {
     if (!isVisible(g, x, y, r, r)) return;
 
     int32_t cx = x + r;
@@ -859,7 +864,8 @@ static void fillQuarterCircle4(Rgb565Gfx *g, uint32_t color, int32_t x, int32_t 
     }
 }
 
-void Rgb565Gfx::fillRoundRect(uint32_t color, int32_t x, int32_t y, int32_t w, int32_t h, int32_t r1, int32_t r2, int32_t r3, int32_t r4) {
+template <class T>
+void Gfx<T>::fillRoundRect(uint32_t color, int32_t x, int32_t y, int32_t w, int32_t h, int32_t r1, int32_t r2, int32_t r3, int32_t r4) {
     if (!isVisible(this, x, y, w, h)) return;
     radiusAdjustment(w, h, r1, r2, r3, r4);
 
@@ -871,7 +877,7 @@ void Rgb565Gfx::fillRoundRect(uint32_t color, int32_t x, int32_t y, int32_t w, i
     for (int32_t i = y1; i <= y2; i++) {
         x1 = x + (i < r1 ? r1 : (i >= (h - r4) ? r4 : 0));
         x2 = x + w - 1 - (i < r2 ? r2 : (i >= (h - r3) ? r3 : 0));
-        ((Rgb565GfxHelper *)this)->blendHLine(alpha, color, x1, x2, i + y);
+        blendHLine(alpha, color, x1, x2, i + y);
     }
 
     if (r1 > 0) fillQuarterCircle1(this, color, x, y, r1);
@@ -880,7 +886,9 @@ void Rgb565Gfx::fillRoundRect(uint32_t color, int32_t x, int32_t y, int32_t w, i
     if (r4 > 0) fillQuarterCircle4(this, color, x, y + h - r4, r4);
 }
 
-static void drawImageRGB565(Rgb565Gfx *g, Image *img, int32_t x, int32_t y) {
+template <class T>
+static void drawImageOpaque(Gfx<T> *g, Image *img, int32_t x, int32_t y) {
+    using Pixel = typename T::Pixel;
     int32_t cx1 = GFX_MAX(GFX_MAX(x, (int32_t)g->clipX1), 0);
     int32_t cy1 = GFX_MAX(GFX_MAX(y, (int32_t)g->clipY1), 0);
     int32_t cx2 = GFX_MIN(GFX_MIN(x + (int32_t)img->width,  (int32_t)g->clipX2 + 1), (int32_t)g->width);
@@ -888,14 +896,15 @@ static void drawImageRGB565(Rgb565Gfx *g, Image *img, int32_t x, int32_t y) {
     if (cx1 >= cx2 || cy1 >= cy2) return;
     int32_t w = cx2 - cx1;
     for (int32_t dy = cy1; dy < cy2; dy++) {
-        uint16_t *src = &((uint16_t *)img->data)[(dy - y) * (int32_t)img->width + (cx1 - x)];
-        uint16_t *des = &((uint16_t *)g->data)[dy * (int32_t)g->width + cx1];
-        memcpy(des, src, (size_t)w * 2);
+        Pixel *src = &((Pixel *)img->data)[(dy - y) * (int32_t)img->width + (cx1 - x)];
+        Pixel *des = &((Pixel *)g->data)[dy * (int32_t)g->width + cx1];
+        memcpy(des, src, (size_t)w * sizeof(Pixel));
     }
 }
 
-static void drawImageARGB565(Rgb565Gfx *g, Image *img, int32_t x, int32_t y) {
-    uint8_t *alpha = &((uint8_t *)img->data)[(uint32_t)img->width * img->height * 2];
+template <class T>
+static void drawImageAlpha(Gfx<T> *g, Image *img, int32_t x, int32_t y) {
+    using Pixel = typename T::Pixel;
     int32_t cx1 = GFX_MAX(GFX_MAX(x, (int32_t)g->clipX1), 0);
     int32_t cy1 = GFX_MAX(GFX_MAX(y, (int32_t)g->clipY1), 0);
     int32_t cx2 = GFX_MIN(GFX_MIN(x + (int32_t)img->width,  (int32_t)g->clipX2 + 1), (int32_t)g->width);
@@ -903,34 +912,26 @@ static void drawImageARGB565(Rgb565Gfx *g, Image *img, int32_t x, int32_t y) {
     if (cx1 >= cx2 || cy1 >= cy2) return;
     for (int32_t dy = cy1; dy < cy2; dy++) {
         int32_t sy = dy - y;
-        uint16_t *src = &((uint16_t *)img->data)[sy * (int32_t)img->width];
-        uint16_t *des = &((uint16_t *)g->data)[dy * (int32_t)g->width];
+        Pixel *src = &((Pixel *)img->data)[sy * (int32_t)img->width];
+        Pixel *des = &((Pixel *)g->data)[dy * (int32_t)g->width];
         for (int32_t dx = cx1; dx < cx2; dx++) {
             int32_t sx = dx - x;
             uint32_t aIdx = (uint32_t)sy * img->width + sx;
-            uint8_t a = (aIdx & 1) ? (alpha[aIdx >> 1] >> 4) : (alpha[aIdx >> 1] & 0x0F);
-            if (a == 0x0F) {
-                des[dx] = src[sx];
+            uint8_t a = T::imageAlpha(img, aIdx);
+            if (a == T::ALPHA_OPAQUE) {
+                des[dx] = T::opaque(src[sx]);
                 continue;
             }
             if (a == 0) continue;
-            a = ((a * 0x11) + 4) >> 3;
-            uint32_t fg = __builtin_bswap16(src[sx]);
-            fg = (fg | (fg << 16)) & 0x07E0F81F;
-            BLEND(&des[dx], a, fg);
+            T::blend(&des[dx], a, T::blendColorFromPixel(src[sx]));
         }
     }
 }
 
-void Rgb565Gfx::drawImage(Image *img, int32_t x, int32_t y) {
-    if (img->hasAlpha)
-        return drawImageARGB565(this, img, x, y);
-    else
-        return drawImageRGB565(this, img, x, y);
-}
-
-static void drawImageRGB565(Rgb565Gfx *g, Image *img, int32_t x, int32_t y, uint16_t w, uint16_t h) {
-    if (w == img->width && h == img->height) return drawImageRGB565(g, img, x, y);
+template <class T>
+static void drawImageOpaque(Gfx<T> *g, Image *img, int32_t x, int32_t y, uint16_t w, uint16_t h) {
+    using Pixel = typename T::Pixel;
+    if (w == img->width && h == img->height) return drawImageOpaque(g, img, x, y);
     if (w == 0 || h == 0) return;
     int32_t imgx = GFX_MAX(g->clipX1, x) - x;
     int32_t imgy = GFX_MAX(g->clipY1, y) - y;
@@ -938,16 +939,17 @@ static void drawImageRGB565(Rgb565Gfx *g, Image *img, int32_t x, int32_t y, uint
     int32_t imgh = GFX_MIN(g->clipY2 + 1, y + h) - y;
     if (imgx >= imgw) return;
     for (; imgy < imgh; imgy++) {
-        uint16_t *src = &((uint16_t *)img->data)[(imgy * img->height / h) * img->width];
-        uint16_t *des = &((uint16_t *)g->data)[(imgy + y) * g->width + x];
+        Pixel *src = &((Pixel *)img->data)[(imgy * img->height / h) * img->width];
+        Pixel *des = &((Pixel *)g->data)[(imgy + y) * g->width + x];
         for (int32_t i = imgx; i < imgw; i++) des[i] = src[i * img->width / w];
     }
 }
 
-static void drawImageARGB565(Rgb565Gfx *g, Image *img, int32_t x, int32_t y, uint16_t w, uint16_t h) {
-    if (w == img->width && h == img->height) return drawImageARGB565(g, img, x, y);
+template <class T>
+static void drawImageAlpha(Gfx<T> *g, Image *img, int32_t x, int32_t y, uint16_t w, uint16_t h) {
+    using Pixel = typename T::Pixel;
+    if (w == img->width && h == img->height) return drawImageAlpha(g, img, x, y);
     if (w == 0 || h == 0) return;
-    uint8_t *alpha = &((uint8_t *)img->data)[img->width * img->height * 2];
     int32_t imgx = GFX_MAX(g->clipX1, x) - x;
     int32_t imgy = GFX_MAX(g->clipY1, y) - y;
     int32_t imgw = GFX_MIN(g->clipX2 + 1, x + w) - x;
@@ -955,33 +957,40 @@ static void drawImageARGB565(Rgb565Gfx *g, Image *img, int32_t x, int32_t y, uin
     if (imgx >= imgw) return;
     for (; imgy < imgh; imgy++) {
         uint32_t tmp = (imgy * img->height / h) * img->width;
-        uint16_t *src = &((uint16_t *)img->data)[tmp];
-        uint16_t *des = &((uint16_t *)g->data)[(imgy + y) * g->width + x];
+        Pixel *src = &((Pixel *)img->data)[tmp];
+        Pixel *des = &((Pixel *)g->data)[(imgy + y) * g->width + x];
         for (int32_t i = imgx; i < imgw; i++) {
             uint32_t srcIdx = i * img->width / w;
             uint32_t aIdx = tmp + srcIdx;
-            uint8_t a = (aIdx & 1) ? (alpha[aIdx >> 1] >> 4) : (alpha[aIdx >> 1] & 0x0F);
-            if (a == 0x0F) {
-                des[i] = src[srcIdx];
+            uint8_t a = T::imageAlpha(img, aIdx);
+            if (a == T::ALPHA_OPAQUE) {
+                des[i] = T::opaque(src[srcIdx]);
                 continue;
             }
             if (a == 0) continue;
-            a = ((a * 0x11) + 4) >> 3;
-            uint32_t fg = __builtin_bswap16(src[srcIdx]);
-            fg = (fg | (fg << 16)) & 0x07E0F81F;
-            BLEND(&des[i], a, fg);
+            T::blend(&des[i], a, T::blendColorFromPixel(src[srcIdx]));
         }
     }
 }
 
-void Rgb565Gfx::drawImage(Image *img, int32_t x, int32_t y, uint16_t w, uint16_t h) {
+template <class T>
+void Gfx<T>::drawImage(Image *img, int32_t x, int32_t y) {
     if (img->hasAlpha)
-        return drawImageARGB565(this, img, x, y, w, h);
+        return drawImageAlpha(this, img, x, y);
     else
-        return drawImageRGB565(this, img, x, y, w, h);
+        return drawImageOpaque(this, img, x, y);
 }
 
-void Rgb565Gfx::drawRgb(uint32_t *rgb, int32_t scanlength, int32_t x, int32_t y, int32_t w, int32_t h, bool processAlpha) {
+template <class T>
+void Gfx<T>::drawImage(Image *img, int32_t x, int32_t y, uint16_t w, uint16_t h) {
+    if (img->hasAlpha)
+        return drawImageAlpha(this, img, x, y, w, h);
+    else
+        return drawImageOpaque(this, img, x, y, w, h);
+}
+
+template <class T>
+void Gfx<T>::drawRgb(uint32_t *rgb, int32_t scanlength, int32_t x, int32_t y, int32_t w, int32_t h, bool processAlpha) {
     if (w <= 0 || h <= 0) return;
     int32_t cx1 = GFX_MAX(GFX_MAX(x, clipX1), 0);
     int32_t cy1 = GFX_MAX(GFX_MAX(y, clipY1), 0);
@@ -989,36 +998,30 @@ void Rgb565Gfx::drawRgb(uint32_t *rgb, int32_t scanlength, int32_t x, int32_t y,
     int32_t cy2 = (int32_t)GFX_MIN(GFX_MIN((int64_t)y + h, (int64_t)clipY2 + 1), (int64_t)height);
     if (cx1 >= cx2 || cy1 >= cy2) return;
 
-    uint16_t *fb = (uint16_t *)data;
+    Pixel *fb = (Pixel *)data;
     for (int32_t py = cy1; py < cy2; py++) {
         const uint32_t *s = &rgb[(py - y) * scanlength + (cx1 - x)];
-        uint16_t *d = &fb[py * width + cx1];
-        uint16_t *end = &fb[py * width + cx2];
+        Pixel *d = &fb[py * width + cx1];
+        Pixel *end = &fb[py * width + cx2];
         if (!processAlpha) {
-            for (; d < end; d++, s++) {
-                uint32_t c = *s;
-                *d = __builtin_bswap16(((c >> 8) & 0xF800) | ((c >> 5) & 0x07E0) | ((c >> 3) & 0x1F));
-            }
+            for (; d < end; d++, s++) *d = T::fromArgb(*s);
         }
         else for (; d < end; d++, s++) {
             uint32_t c = *s;
             uint32_t a = c >> 24;
             if (a == 0) continue;
             if (a == 0xFF) {
-                uint32_t fg = ((c >> 8) & 0xF800) | ((c >> 5) & 0x07E0) | ((c >> 3) & 0x1F);
-                *d = __builtin_bswap16(fg);
+                *d = T::fromArgb(c);
                 continue;
             }
-            else {
-                a = (a + 4) >> 3;
-                uint32_t fg = ((c >> 8) & 0xF800) | ((c << 11) & 0x07E00000) | ((c >> 3) & 0x1F);
-                BLEND(d, a, fg);
-            }
+            a = (a + 4) >> 3;
+            T::rgbBlend(d, (uint8_t)a, c);
         }
     }
 }
 
-void Rgb565Gfx::drawRegion(Image *img, int32_t sx, int32_t sy, int32_t sw, int32_t sh, uint8_t transform, int32_t x, int32_t y) {
+template <class T>
+void Gfx<T>::drawRegion(Image *img, int32_t sx, int32_t sy, int32_t sw, int32_t sh, uint8_t transform, int32_t x, int32_t y) {
     if (sw <= 0 || sh <= 0 || transform > 7) return;
 
     const int32_t iw = img->width;
@@ -1044,35 +1047,33 @@ void Rgb565Gfx::drawRegion(Image *img, int32_t sx, int32_t sy, int32_t sw, int32
     int32_t cy2 = (int32_t)GFX_MIN(GFX_MIN((int64_t)y + dh, (int64_t)clipY2 + 1), (int64_t)height);
     if (cx1 >= cx2 || cy1 >= cy2) return;
 
-    const uint16_t *src = (const uint16_t *)img->data;
-    const uint8_t *alpha = img->hasAlpha ? (const uint8_t *)&src[(uint32_t)img->width * img->height] : NULL;
-    uint16_t *fb = (uint16_t *)data;
+    const Pixel *src = (const Pixel *)img->data;
+    Pixel *fb = (Pixel *)data;
     for (int32_t py = cy1; py < cy2; py++) {
         int32_t idx = base + (cx1 - x) * du + (py - y) * dv;
-        uint16_t *d = &fb[py * width + cx1];
-        uint16_t *end = &fb[py * width + cx2];
-        if (alpha == NULL) {
+        Pixel *d = &fb[py * width + cx1];
+        Pixel *end = &fb[py * width + cx2];
+        if (!img->hasAlpha) {
             if (du == 1)
-                memcpy(d, &src[idx], (size_t)(end - d) * 2);
+                memcpy(d, &src[idx], (size_t)(end - d) * sizeof(Pixel));
             else for (; d < end; d++, idx += du)
-                *d = src[idx];
+                *d = T::opaque(src[idx]);
         }
         else for (; d < end; d++, idx += du) {
-            uint32_t a = (idx & 1) ? (alpha[idx >> 1] >> 4) : (alpha[idx >> 1] & 0x0F);
-            if (a == 0x0F) {
-                *d = src[idx];
+            uint8_t a = T::imageAlpha(img, idx);
+            if (a == T::ALPHA_OPAQUE) {
+                *d = T::opaque(src[idx]);
                 continue;
             }
             if (a == 0) continue;
-            a = ((a * 0x11) + 4) >> 3;
-            uint32_t fg = __builtin_bswap16(src[idx]);
-            fg = (fg | (fg << 16)) & 0x07E0F81F;
-            BLEND(d, a, fg);
+            T::blend(d, a, T::blendColorFromPixel(src[idx]));
         }
     }
 }
 
-static void drawChar(Rgb565GfxHelper *g, const CharInfo *c, uint32_t color, int32_t x, int32_t y) {
+template <class T>
+static void drawChar(Gfx<T> *g, const CharInfo *c, uint32_t color, int32_t x, int32_t y) {
+    using Pixel = typename T::Pixel;
     int32_t cx0 = GFX_MAX(g->clipX1 - x, 0);
     int32_t cxw = GFX_MIN(g->clipX2 - x + 1, (int32_t)c->getWidth());
     if (cx0 >= cxw) return;
@@ -1085,25 +1086,25 @@ static void drawChar(Rgb565GfxHelper *g, const CharInfo *c, uint32_t color, int3
     uint32_t alpha = ((color >> 24) + 4) >> 3;
     if (alpha == 0) return;
 
-    uint16_t *row = &((uint16_t *)g->data)[(y0 + cy0) * g->width + x];
-    if (alpha == 0x20) {
-        uint16_t c16 = (uint16_t)color;
+    Pixel *row = &((Pixel *)g->data)[(y0 + cy0) * g->width + x];
+    if (alpha == T::ALPHA_OPAQUE) {
+        Pixel c16 = T::opaque(color);
         for (int32_t cy = cy0; cy < cyh; cy++, row += g->width) {
             for (int32_t cx = cx0; cx < cxw; cx++)
                 if (c->getPixel(cx, cy)) row[cx] = c16;
         }
     }
     else {
-        uint32_t fg = __builtin_bswap16((uint16_t)color);
-        fg = (fg | (fg << 16)) & 0x07E0F81F;
+        uint32_t fg = T::blendColor(color);
         for (int32_t cy = cy0; cy < cyh; cy++, row += g->width) {
             for (int32_t cx = cx0; cx < cxw; cx++)
-                if (c->getPixel(cx, cy)) BLEND(&row[cx], alpha, fg);
+                if (c->getPixel(cx, cy)) T::blend(&row[cx], alpha, fg);
         }
     }
 }
 
-void Rgb565Gfx::drawLatin1(uint8_t *str, uint32_t len, Font *font, uint32_t color, int32_t x, int32_t y) {
+template <class T>
+void Gfx<T>::drawLatin1(uint8_t *str, uint32_t len, Font *font, uint32_t color, int32_t x, int32_t y) {
     uint8_t stdWidth = font->getStdWidth();
     uint8_t stdHeight = font->getStdHeight();
     uint8_t space = font->getSpaceWidth();
@@ -1113,7 +1114,7 @@ void Rgb565Gfx::drawLatin1(uint8_t *str, uint32_t len, Font *font, uint32_t colo
         if (x > clipX2) return;
         const CharInfo *c = font->getChar(*str++);
         if (c != NULL) {
-            drawChar((Rgb565GfxHelper *)this, c, color, x, y);
+            drawChar((Gfx<T> *)this, c, color, x, y);
             x += c->getWidth() + space;
         }
         else {
@@ -1123,7 +1124,8 @@ void Rgb565Gfx::drawLatin1(uint8_t *str, uint32_t len, Font *font, uint32_t colo
     }
 }
 
-void Rgb565Gfx::drawUTF16(uint8_t *str, uint32_t len, Font *font, uint32_t color, int32_t x, int32_t y) {
+template <class T>
+void Gfx<T>::drawUTF16(uint8_t *str, uint32_t len, Font *font, uint32_t color, int32_t x, int32_t y) {
     uint8_t stdWidth = font->getStdWidth();
     uint8_t stdHeight = font->getStdHeight();
     uint8_t space = font->getSpaceWidth();
@@ -1134,7 +1136,7 @@ void Rgb565Gfx::drawUTF16(uint8_t *str, uint32_t len, Font *font, uint32_t color
         uint16_t unicode = str[0] | (str[1] << 8);
         const CharInfo *c = font->getChar(unicode);
         if (c != NULL) {
-            drawChar((Rgb565GfxHelper *)this, c, color, x, y);
+            drawChar((Gfx<T> *)this, c, color, x, y);
             x += c->getWidth() + space;
         }
         else {
@@ -1144,3 +1146,6 @@ void Rgb565Gfx::drawUTF16(uint8_t *str, uint32_t len, Font *font, uint32_t color
         str += 2;
     }
 }
+
+template class Gfx<Rgb565Traits>;
+template class Gfx<Argb8888Traits>;

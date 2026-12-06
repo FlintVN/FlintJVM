@@ -20,6 +20,7 @@ private:
 
     uint8_t *performDecoding(void) const;
     void convertToRgb565(uint8_t *raw, uint8_t *rgb565, uint8_t *alpha) const;
+    void convertToArgb8888(uint8_t *raw, uint32_t *argb) const;
 public:
     PngDecoder(void);
 
@@ -31,6 +32,8 @@ public:
     bool hasAlpha(void) const;
 
     bool decodeToRgb565(uint8_t *rgb565, uint8_t *alpha) const;
+
+    bool decodeToArgb8888(uint32_t *argb) const;
 };
 
 #endif /* __FLINT_PNG_DECODER_H */

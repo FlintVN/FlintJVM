@@ -263,3 +263,52 @@ bool PngDecoder::decodeToRgb565(uint8_t *rgb565, uint8_t *alpha) const {
     FlintAPI::System::free(raw);
     return true;
 }
+
+void PngDecoder::convertToArgb8888(uint8_t *raw, uint32_t *argb) const {
+    bool hasAl = hasAlpha();
+    uint8_t s = (bitDepth == 16) ? 2 : 1;                  /* sample stride: take the high byte of 16-bit */
+    for (uint32_t y = 0; y < height; y++) {
+        uint8_t *row = raw + y * (rowBytes + 1) + 1;
+        uint32_t *o = &argb[y * width];
+
+        if (colorType == 2) for (uint32_t x = 0; x < width; x++) {
+            const uint8_t *p = row + x * 3 * s;
+            o[x] = 0xFF000000u | ((uint32_t)p[0] << 16) | ((uint32_t)p[s] << 8) | p[2 * s];
+        }
+        else if (colorType == 6) for (uint32_t x = 0; x < width; x++) {
+            const uint8_t *p = row + x * 4 * s;
+            uint32_t a = hasAl ? p[3 * s] : 0xFF;
+            o[x] = (a << 24) | ((uint32_t)p[0] << 16) | ((uint32_t)p[s] << 8) | p[2 * s];
+        }
+        else if (colorType == 0) for (uint32_t x = 0; x < width; x++) {
+            uint8_t gray = row[x * s];
+            uint32_t a = (hasAl && trnsCount >= 2 && gray == trns[1]) ? 0 : 0xFF;
+            o[x] = (a << 24) | ((uint32_t)gray * 0x00010101u);
+        }
+        else if (colorType == 4) for (uint32_t x = 0; x < width; x++) {
+            const uint8_t *p = row + x * 2 * s;
+            uint32_t a = hasAl ? p[s] : 0xFF;
+            o[x] = (a << 24) | ((uint32_t)p[0] * 0x00010101u);
+        }
+        else for (uint32_t x = 0; x < width; x++) {             /* colorType 3: palette */
+            uint32_t idx;
+            if (bitDepth == 8)
+                idx = row[x];
+            else {
+                uint8_t perByte = 8 / bitDepth;
+                int32_t shift = 8 - bitDepth * ((x % perByte) + 1);
+                idx = (row[x / perByte] >> shift) & ((1 << bitDepth) - 1);
+            }
+            uint32_t a = (hasAl && idx < (uint32_t)trnsCount) ? trns[idx] : 0xFF;
+            o[x] = (a << 24) | ((uint32_t)palette[idx * 3] << 16) | ((uint32_t)palette[idx * 3 + 1] << 8) | palette[idx * 3 + 2];
+        }
+    }
+}
+
+bool PngDecoder::decodeToArgb8888(uint32_t *argb) const {
+    uint8_t *raw = performDecoding();
+    if (raw == NULL) return false;
+    convertToArgb8888(raw, argb);
+    FlintAPI::System::free(raw);
+    return true;
+}
