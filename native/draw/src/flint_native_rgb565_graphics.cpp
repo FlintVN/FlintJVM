@@ -1,7 +1,9 @@
 
 #include "flint_java_string.h"
 #include "flint_array_object.h"
+#include "flint_execution.h"
 #include "flint_rgb565_gfx.h"
+#include "flint_gfx_hooks.h"
 #include "flint_native_rgb565_graphics.h"
 
 typedef class : public JObject {
@@ -265,16 +267,42 @@ public:
     uint8_t *getData() { return (uint8_t *)((jbyteArray)getFieldByIndex(8)->getObj())->getData(); }
 } *JArgb8888Gfx;
 
+static inline uint8_t *flintGfxMapSurface(FNIEnv *env, void *graphics, uint8_t *javaData, int32_t width, int32_t height) {
+    if (!FlintGfxGetHooks) return javaData;
+    FlintGfxHooks *hooks = FlintGfxGetHooks();
+    if (hooks != NULL && hooks->mapSurface != NULL) {
+        void *mapped = hooks->mapSurface((void *)((FExec *)env)->getFlint(), graphics, javaData, width, height);
+        if (mapped != NULL) return (uint8_t *)mapped;
+    }
+    return javaData;
+}
+
+static inline bool flintGfxHookClear(FNIEnv *env, jobject obj, uint32_t color, bool hasColor,
+                                     int32_t x, int32_t y, int32_t w, int32_t h, bool hasRect) {
+    if (!FlintGfxGetHooks) return false;
+    FlintGfxHooks *hooks = FlintGfxGetHooks();
+    return hooks != NULL && hooks->clear != NULL &&
+           hooks->clear((void *)((FExec *)env)->getFlint(), (void *)obj, color, hasColor, x, y, w, h, hasRect);
+}
+
+static inline bool flintGfxHookFillRect(FNIEnv *env, jobject obj, uint32_t color,
+                                        int32_t x, int32_t y, int32_t w, int32_t h) {
+    if (!FlintGfxGetHooks) return false;
+    FlintGfxHooks *hooks = FlintGfxGetHooks();
+    return hooks != NULL && hooks->fillRect != NULL &&
+           hooks->fillRect((void *)((FExec *)env)->getFlint(), (void *)obj, color, x, y, w, h);
+}
+
 class Argb8888GfxInitHelper : public Argb8888Gfx {
 public:
-    Argb8888GfxInitHelper(JArgb8888Gfx jgfx) : Argb8888Gfx(
+    Argb8888GfxInitHelper(JArgb8888Gfx jgfx, FNIEnv *env) : Argb8888Gfx(
         jgfx->getW(),
         jgfx->getH(),
         jgfx->getClipX1(),
         jgfx->getClipY1(),
         jgfx->getClipX2(),
         jgfx->getClipY2(),
-        jgfx->getData()
+        flintGfxMapSurface(env, (void *)jgfx, jgfx->getData(), jgfx->getW(), jgfx->getH())
     ) {
 
     }
@@ -285,18 +313,21 @@ static inline __attribute__((always_inline)) uint32_t colorArgb8888(uint32_t rgb
 }
 
 jvoid NativeArgb8888Graphics_Clear1(FNIEnv *env, jobject obj) {
-    Argb8888GfxInitHelper g((JArgb8888Gfx)obj);
+    if (flintGfxHookClear(env, obj, 0, false, 0, 0, 0, 0, false)) return;
+    Argb8888GfxInitHelper g((JArgb8888Gfx)obj, env);
     g.clear(0);
 }
 
 jvoid NativeArgb8888Graphics_Clear2(FNIEnv *env, jobject obj, jint c) {
-    Argb8888GfxInitHelper g((JArgb8888Gfx)obj);
+    if (flintGfxHookClear(env, obj, (uint32_t)c, true, 0, 0, 0, 0, false)) return;
+    Argb8888GfxInitHelper g((JArgb8888Gfx)obj, env);
     jint color = colorArgb8888(c);
     g.clear(color);
 }
 
 jvoid NativeArgb8888Graphics_Clear3(FNIEnv *env, jobject obj, jint x, jint y, jint w, jint h) {
-    Argb8888GfxInitHelper g((JArgb8888Gfx)obj);
+    if (flintGfxHookClear(env, obj, 0, false, x, y, w, h, true)) return;
+    Argb8888GfxInitHelper g((JArgb8888Gfx)obj, env);
     if ((x | y) == 0 && w == g.width && h == g.height)
         g.clear(0);
     else
@@ -304,7 +335,8 @@ jvoid NativeArgb8888Graphics_Clear3(FNIEnv *env, jobject obj, jint x, jint y, ji
 }
 
 jvoid NativeArgb8888Graphics_Clear4(FNIEnv *env, jobject obj, jint c, jint x, jint y, jint w, jint h) {
-    Argb8888GfxInitHelper g((JArgb8888Gfx)obj);
+    if (flintGfxHookClear(env, obj, (uint32_t)c, true, x, y, w, h, true)) return;
+    Argb8888GfxInitHelper g((JArgb8888Gfx)obj, env);
     jint color = colorArgb8888(c);
     if ((x | y) == 0 && w == g.width && h == g.height)
         g.clear(color);
@@ -313,7 +345,7 @@ jvoid NativeArgb8888Graphics_Clear4(FNIEnv *env, jobject obj, jint c, jint x, ji
 }
 
 jvoid NativeArgb8888Graphics_DrawLine(FNIEnv *env, jobject obj, jint c, jint x1, jint y1, jint x2, jint y2) {
-    Argb8888GfxInitHelper g((JArgb8888Gfx)obj);
+    Argb8888GfxInitHelper g((JArgb8888Gfx)obj, env);
     jint color = colorArgb8888(c);
     jint ox = ((JArgb8888Gfx)obj)->getX();
     jint oy = ((JArgb8888Gfx)obj)->getY();
@@ -321,7 +353,7 @@ jvoid NativeArgb8888Graphics_DrawLine(FNIEnv *env, jobject obj, jint c, jint x1,
 }
 
 jvoid NativeArgb8888Graphics_DrawRect(FNIEnv *env, jobject obj, jint c, jint x, jint y, jint w, jint h) {
-    Argb8888GfxInitHelper g((JArgb8888Gfx)obj);
+    Argb8888GfxInitHelper g((JArgb8888Gfx)obj, env);
     jint color = colorArgb8888(c);
     jint ox = ((JArgb8888Gfx)obj)->getX();
     jint oy = ((JArgb8888Gfx)obj)->getY();
@@ -329,7 +361,8 @@ jvoid NativeArgb8888Graphics_DrawRect(FNIEnv *env, jobject obj, jint c, jint x, 
 }
 
 jvoid NativeArgb8888Graphics_FillRect(FNIEnv *env, jobject obj, jint c, jint x, jint y, jint w, jint h) {
-    Argb8888GfxInitHelper g((JArgb8888Gfx)obj);
+    if (flintGfxHookFillRect(env, obj, (uint32_t)c, x, y, w, h)) return;
+    Argb8888GfxInitHelper g((JArgb8888Gfx)obj, env);
     jint color = colorArgb8888(c);
     jint ox = ((JArgb8888Gfx)obj)->getX();
     jint oy = ((JArgb8888Gfx)obj)->getY();
@@ -337,7 +370,7 @@ jvoid NativeArgb8888Graphics_FillRect(FNIEnv *env, jobject obj, jint c, jint x, 
 }
 
 jvoid NativeArgb8888Graphics_DrawRoundRect(FNIEnv *env, jobject obj, jint c, jint x, jint y, jint w, jint h, jint r1, jint r2, jint r3, jint r4) {
-    Argb8888GfxInitHelper g((JArgb8888Gfx)obj);
+    Argb8888GfxInitHelper g((JArgb8888Gfx)obj, env);
     jint color = colorArgb8888(c);
     jint ox = ((JArgb8888Gfx)obj)->getX();
     jint oy = ((JArgb8888Gfx)obj)->getY();
@@ -352,7 +385,7 @@ jvoid NativeArgb8888Graphics_DrawRoundRect(FNIEnv *env, jobject obj, jint c, jin
 }
 
 jvoid NativeArgb8888Graphics_FillRoundRect(FNIEnv *env, jobject obj, jint c, jint x, jint y, jint w, jint h, jint r1, jint r2, jint r3, jint r4) {
-    Argb8888GfxInitHelper g((JArgb8888Gfx)obj);
+    Argb8888GfxInitHelper g((JArgb8888Gfx)obj, env);
     jint color = colorArgb8888(c);
     jint ox = ((JArgb8888Gfx)obj)->getX();
     jint oy = ((JArgb8888Gfx)obj)->getY();
@@ -367,7 +400,7 @@ jvoid NativeArgb8888Graphics_FillRoundRect(FNIEnv *env, jobject obj, jint c, jin
 }
 
 jvoid NativeArgb8888Graphics_DrawEllipse(FNIEnv *env, jobject obj, jint c, jint x, jint y, jint w, jint h) {
-    Argb8888GfxInitHelper g((JArgb8888Gfx)obj);
+    Argb8888GfxInitHelper g((JArgb8888Gfx)obj, env);
     jint color = colorArgb8888(c);
     jint ox = ((JArgb8888Gfx)obj)->getX();
     jint oy = ((JArgb8888Gfx)obj)->getY();
@@ -375,7 +408,7 @@ jvoid NativeArgb8888Graphics_DrawEllipse(FNIEnv *env, jobject obj, jint c, jint 
 }
 
 jvoid NativeArgb8888Graphics_FillEllipse(FNIEnv *env, jobject obj, jint c, jint x, jint y, jint w, jint h) {
-    Argb8888GfxInitHelper g((JArgb8888Gfx)obj);
+    Argb8888GfxInitHelper g((JArgb8888Gfx)obj, env);
     jint color = colorArgb8888(c);
     jint ox = ((JArgb8888Gfx)obj)->getX();
     jint oy = ((JArgb8888Gfx)obj)->getY();
@@ -404,7 +437,7 @@ jvoid NativeArgb8888Graphics_DrawString(FNIEnv *env, jobject obj, jstring str, j
         env->throwNew(env->findClass("java/lang/NullPointerException"), "font cannot be null");
         return;
     }
-    Argb8888GfxInitHelper g((JArgb8888Gfx)obj);
+    Argb8888GfxInitHelper g((JArgb8888Gfx)obj, env);
     Font *f = (Font *)((jbyteArray)font->getFieldByIndex(0)->getObj())->getData();
     jint color = colorArgb8888(c);
     jint ox = ((JArgb8888Gfx)obj)->getX();
@@ -420,7 +453,7 @@ jvoid NativeArgb8888Graphics_DrawImage1(FNIEnv *env, jobject obj, jobject img, j
         env->throwNew(env->findClass("java/lang/NullPointerException"), "img cannot be null");
         return;
     }
-    Argb8888GfxInitHelper g((JArgb8888Gfx)obj);
+    Argb8888GfxInitHelper g((JArgb8888Gfx)obj, env);
     jbool hasAlpha = img->getFieldByIndex(0)->getInt32();
     jint imgw = img->getFieldByIndex(1)->getInt32();
     jint imgh = img->getFieldByIndex(2)->getInt32();
@@ -436,7 +469,7 @@ jvoid NativeArgb8888Graphics_DrawImage2(FNIEnv *env, jobject obj, jobject img, j
         env->throwNew(env->findClass("java/lang/NullPointerException"), "img cannot be null");
         return;
     }
-    Argb8888GfxInitHelper g((JArgb8888Gfx)obj);
+    Argb8888GfxInitHelper g((JArgb8888Gfx)obj, env);
     jbool hasAlpha = img->getFieldByIndex(0)->getInt32();
     jint imgw = img->getFieldByIndex(1)->getInt32();
     jint imgh = img->getFieldByIndex(2)->getInt32();
@@ -462,7 +495,7 @@ jvoid NativeArgb8888Graphics_DrawRgb(FNIEnv *env, jobject obj, jintArray rgb, ji
         return;
     }
 
-    Argb8888GfxInitHelper g((JArgb8888Gfx)obj);
+    Argb8888GfxInitHelper g((JArgb8888Gfx)obj, env);
     jint ox = ((JArgb8888Gfx)obj)->getX();
     jint oy = ((JArgb8888Gfx)obj)->getY();
     uint32_t *pixels = &((uint32_t *)rgb->getData())[offset];
@@ -492,7 +525,7 @@ jvoid NativeArgb8888Graphics_DrawRegion(FNIEnv *env, jobject obj, jobject src, j
     }
     if (sw == 0 || sh == 0) return;
 
-    Argb8888GfxInitHelper g((JArgb8888Gfx)obj);
+    Argb8888GfxInitHelper g((JArgb8888Gfx)obj, env);
     jint ox = ((JArgb8888Gfx)obj)->getX();
     jint oy = ((JArgb8888Gfx)obj)->getY();
     Image cimg(hasAlpha, imgw, imgh, srcData->getData());
