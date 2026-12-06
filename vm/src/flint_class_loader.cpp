@@ -6,28 +6,12 @@
 #include "flint_common.h"
 #include "flint_default_conf.h"
 #include "flint_class_loader.h"
-#include "flint_zip_file_reader.h"
 
 typedef struct {
     ConstPoolTag tag;
     uint16_t clsNameIndex;
     JClass *cls;
 } ConstClass;
-
-static bool findInProgram(Flint *flint, FExec *ctx, const char *clsName, uint16_t length, FileReader *reader) {
-    if (length == 0xFFFF) length = strlen(clsName);
-    const char *jar = flint->getProgram();
-    if (jar == NULL) return false;
-    ZipFileReader zip(ctx, jar);
-    if (zip.open()) {
-        if (zip.openClassFileEntry(clsName, length)) {
-            memcpy((void *)reader, (const void *)&zip, sizeof(FileReader));
-            return true;
-        }
-        zip.close();
-    }
-    return false;
-}
 
 static bool dumpAttribute(FileReader *reader) {
     if (!reader->offset(2)) return false; /* nameIndex */
@@ -69,6 +53,23 @@ int32_t ClassLoader::compareKey(const char *key, uint16_t length) const {
 
 int32_t ClassLoader::compareKey(DictNode *other) const {
     return strcmp(this->getName(), ((ClassLoader *)other)->getName());
+}
+
+ClassLoader *ClassLoader::load(Flint *flint, FExec *ctx, FileReader *reader) {
+    ClassLoader *loader = (ClassLoader *)flint->malloc(ctx, sizeof(ClassLoader));
+    if (loader == NULL) return NULL;
+    new (loader)ClassLoader(flint);
+    if (loader->load(reader) == false) {
+        loader->~ClassLoader();
+        flint->free(loader);
+        return NULL;
+    }
+    if (reader->close() == false) {
+        loader->~ClassLoader();
+        flint->free(loader);
+        return NULL;
+    }
+    return loader;
 }
 
 bool ClassLoader::load(FileReader *reader) {
@@ -288,29 +289,6 @@ bool ClassLoader::load(FileReader *reader) {
     if (hasStaticCtor() == false && hasStaticField() == false)
         staticInitialized();
     return true;
-}
-
-ClassLoader *ClassLoader::load(Flint *flint, FExec *ctx, const char *clsName, uint16_t length) {
-    FileReader reader;
-
-    if (!findInProgram(flint, ctx, clsName, length, &reader)) {
-        if (!FlintAPI::System::openClassFile(ctx, clsName, length, &reader))
-            return NULL;
-    }
-    ClassLoader *loader = (ClassLoader *)flint->malloc(ctx, sizeof(ClassLoader));
-    if (loader == NULL) return NULL;
-    new (loader)ClassLoader(flint);
-    if (loader->load(&reader) == false) {
-        loader->~ClassLoader();
-        flint->free(loader);
-        return NULL;
-    }
-    if (reader.close() == false) {
-        loader->~ClassLoader();
-        flint->free(loader);
-        return NULL;
-    }
-    return loader;
 }
 
 CodeAttribute *ClassLoader::readAttributeCode(FileReader *reader) {

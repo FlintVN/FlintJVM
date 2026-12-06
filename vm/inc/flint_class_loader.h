@@ -164,7 +164,7 @@ private:
     CodeAttribute *readAttributeCode(FileReader *reader);
     Exceptions *readAttributeExceptions(FileReader *reader);
 public:
-    static ClassLoader *load(Flint *flint, FExec *ctx, const char *clsName, uint16_t length = 0xFFFF);
+    static ClassLoader *load(Flint *flint, FExec *ctx, FileReader *reader);
 
     ~ClassLoader(void);
 };

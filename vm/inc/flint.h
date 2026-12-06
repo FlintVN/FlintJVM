@@ -14,9 +14,11 @@
 #include "flint_java_string.h"
 #include "flint_java_throwable.h"
 #include "flint_class_loader.h"
+#include "flint_default_conf.h"
 #include "flint_utf8_dict_node.h"
 #include "flint_java_class_dict_node.h"
 #include "flint_java_string_dict_node.h"
+#include "flint_zip_class_entry_cache.h"
 
 class Flint {
 private:
@@ -24,6 +26,9 @@ private:
     FDbg *dbg;
     const char *cwd;
     const char *program;
+#if FLINT_ZIP_CLASS_ENTRY_CACHE_ENABLED
+    ZipClassEntryCache programEntryCache;
+#endif /* FLINT_ZIP_CLASS_ENTRY_CACHE_ENABLED */
     FDict<ClassLoader> loaders;
     FDict<JClassDictNode> classes;
     FDict<Utf8DictNode> utf8s;
@@ -37,6 +42,7 @@ private:
     JClass *classOfObject;
     JClass *classOfCloneable;
     JClass *classOfSerializable;
+    JClass *classOfPrimArray[8];
 
     uint32_t heapCount;
     uint32_t objectCountToGc;
@@ -50,6 +56,8 @@ private:
     void resetHeapRegion(void);
     bool isHeapPointer(void *p);
 public:
+    static bool init(void);
+
     Flint(void);
     void *malloc(FExec *ctx, uint32_t size);
     void *realloc(FExec *ctx, void *p, uint32_t size);
@@ -89,6 +97,7 @@ public:
     JClass *getClassOfObject(FExec *ctx);
     JClass *getClassOfCloneable(FExec *ctx);
     JClass *getClassOfSerializable(FExec *ctx);
+    JClass *getClassOfPrimArray(FExec *ctx, uint8_t atype);
     MethodInfo *findMethod(FExec *ctx, JClass *cls, ConstNameAndType *nameAndType);
     JString *getConstString(FExec *ctx, const char *utf8);
     JString *getConstString(FExec *ctx, JString *str);
@@ -149,6 +158,7 @@ private:
     JClass *newClassOfArray(FExec *ctx, const char *clsName, uint8_t dimensions);
     JClass *newClassOfClass(FExec *ctx);
     bool isAssignableFromInterface(FExec *ctx, JClass *fromType, JClass *toIfType);
+    bool findAndOpenClassFile(FExec *ctx, const char *clsName, uint16_t length, FileReader *reader);
 private:
     Flint(const Flint &) = delete;
     void operator=(const Flint &) = delete;

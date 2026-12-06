@@ -2411,12 +2411,10 @@ void FExec::exec(bool initOpcodeLabels) {
         goto *opcodes[*ip];
     }
     op_newarray: {
-        static constexpr const char *primArrayTypeName[] = {"[Z", "[C", "[F", "[D", "[B", "[S", "[I", "[J"};
         int32_t count = STACK_POP_I32();
         if (count < 0)
             goto negative_array_size_excp;
-        uint8_t atype = ip[1];
-        JObject *obj = flint->newArray(this, flint->findClass(this, primArrayTypeName[atype - 4]), count);
+        JObject *obj = flint->newArray(this, flint->getClassOfPrimArray(this, ip[1]), count);
         if (obj == NULL) goto exception_handler;
         PUSH_OBJ(obj);
         ip += 2;

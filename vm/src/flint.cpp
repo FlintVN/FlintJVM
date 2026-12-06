@@ -6,9 +6,14 @@
 #include "flint_utf8.h"
 #include "flint_system_api.h"
 #include "flint_fields_data.h"
+#include "flint_file_reader.h"
 #include "flint_zip_file_reader.h"
 
 alignas(4) static const char outOfMemoryErrorTypeName[] = "java/lang/OutOfMemoryError";
+
+#if FLINT_ZIP_CLASS_ENTRY_CACHE_ENABLED
+static ZipClassEntryCache systemEntryCache;
+#endif /* FLINT_ZIP_CLASS_ENTRY_CACHE_ENABLED */
 
 static uint32_t getDimensions(const char *typeName) {
     const char *text = typeName;
@@ -50,7 +55,22 @@ static int32_t compareArrayClassName(const char *clsName, uint32_t dimensions, c
     return 0;
 }
 
+bool Flint::init(void) {
+#if FLINT_ZIP_CLASS_ENTRY_CACHE_ENABLED
+    for (uint32_t i = 0; true; i++) {
+        const char *clsPath = FlintAPI::System::getClassPath(i);
+        if (clsPath == NULL) break;
+        if (!systemEntryCache.add(clsPath)) return false;
+    }
+#endif /* FLINT_ZIP_CLASS_ENTRY_CACHE_ENABLED */
+    return true;
+}
+
+#if FLINT_ZIP_CLASS_ENTRY_CACHE_ENABLED
+Flint::Flint(void) : flintLock(), programEntryCache(), loaders(), classes(), utf8s(), constStr(), execs(), objs(), globalObjs(), shutdownHook() {
+#else
 Flint::Flint(void) : flintLock(), loaders(), classes(), utf8s(), constStr(), execs(), objs(), globalObjs(), shutdownHook() {
+#endif
     this->dbg = NULL;
     this->cwd = NULL;
     this->program = NULL;
@@ -59,6 +79,8 @@ Flint::Flint(void) : flintLock(), loaders(), classes(), utf8s(), constStr(), exe
     this->classOfObject = NULL;
     this->classOfCloneable = NULL;
     this->classOfSerializable = NULL;
+    for (uint8_t i = 0; i < LENGTH(classOfPrimArray); i++)
+        this->classOfPrimArray[i] = NULL;
 
     this->heapCount = 0;
     this->objectCountToGc = 0;
@@ -222,7 +244,13 @@ bool Flint::setProgram(const char *jarPath, uint16_t length) {
     if (jarPath == NULL) return false;
     if (Flint::isRunning()) return false;
     program = Flint::getUtf8(NULL, jarPath, length);
-    return program != NULL;
+    if (program == NULL) return false;
+#if FLINT_ZIP_CLASS_ENTRY_CACHE_ENABLED
+    programEntryCache.removeAll();
+    return programEntryCache.add(program);
+#else
+    return true;
+#endif /* FLINT_ZIP_CLASS_ENTRY_CACHE_ENABLED */
 }
 
 const char *Flint::getProgram(void) {
@@ -352,6 +380,60 @@ bool Flint::isAssignableFromInterface(FExec *ctx, JClass *fromType, JClass *toIf
 
         fromType = loader->getSuperClass(ctx);
     }
+    return false;
+}
+
+bool Flint::findAndOpenClassFile(FExec *ctx, const char *clsName, uint16_t length, FileReader *reader) {
+    if (length == 0xFFFF) length = strlen(clsName);
+#if FLINT_ZIP_CLASS_ENTRY_CACHE_ENABLED
+    ZipEntry *entry = systemEntryCache.find(clsName, length);
+    if (entry != NULL) {
+        ZipFileReader zip(ctx, entry->getZipFilePath());
+        if (zip.open()) {
+            if (zip.openEntry(entry)) {
+                memcpy(reader, &zip, sizeof(FileReader));
+                return true;
+            }
+            zip.close();
+        }
+    }
+    entry = programEntryCache.find(clsName, length);
+    if (entry != NULL) {
+        ZipFileReader zip(ctx, entry->getZipFilePath());
+        if (zip.open()) {
+            if (zip.openEntry(entry)) {
+                memcpy(reader, &zip, sizeof(FileReader));
+                return true;
+            }
+            zip.close();
+        }
+    }
+#else
+    const char *jar;
+    for (uint32_t i = 0; true; i++) {
+        jar = FlintAPI::System::getClassPath(i);
+        if (jar == NULL) break;
+        ZipFileReader zip(ctx, jar);
+        if (zip.open()) {
+            if (zip.openClassFileEntry(clsName, length)) {
+                memcpy((void *)reader, (const void *)&zip, sizeof(FileReader));
+                return true;
+            }
+            zip.close();
+        }
+    }
+    jar = getProgram();
+    if (jar != NULL) {
+        ZipFileReader zip(ctx, jar);
+        if (zip.open()) {
+            if (zip.openClassFileEntry(clsName, length)) {
+                memcpy((void *)reader, (const void *)&zip, sizeof(FileReader));
+                return true;
+            }
+            zip.close();
+        }
+    }
+#endif
     return false;
 }
 
@@ -681,7 +763,8 @@ ClassLoader *Flint::findLoader(FExec *ctx, const char *clsName, uint16_t length)
     lock();
     ClassLoader *loader = loaders.find(clsName, length);
     if (loader == NULL) {
-        loader = ClassLoader::load(this, ctx, clsName, length);
+        FileReader reader;
+        loader = findAndOpenClassFile(ctx, clsName, length, &reader) ? ClassLoader::load(this, ctx, &reader) : NULL;
         if (loader == NULL) {
             unlock();
             if (ctx != NULL) {
@@ -836,6 +919,19 @@ JClass *Flint::getClassOfSerializable(FExec *ctx) {
     unlock();
 
     return classOfSerializable;
+}
+
+JClass *Flint::getClassOfPrimArray(FExec *ctx, uint8_t atype) {
+    static constexpr const char *primArrayTypeName[] = {"[Z", "[C", "[F", "[D", "[B", "[S", "[I", "[J"};
+    uint8_t index = atype - 4;
+    if (classOfPrimArray[index] != NULL) return classOfPrimArray[index];
+
+    lock();
+    if (classOfPrimArray[index] != NULL) { unlock(); return classOfPrimArray[index]; }
+    classOfPrimArray[index] = findClass(ctx, primArrayTypeName[index]);
+    unlock();
+
+    return classOfPrimArray[index];
 }
 
 MethodInfo *Flint::findMethod(FExec *ctx, JClass *cls, ConstNameAndType *nameAndType) {
@@ -1202,6 +1298,8 @@ void Flint::freeAllClassLoader(void) {
     classOfObject = NULL;
     classOfCloneable = NULL;
     classOfSerializable = NULL;
+    for (uint8_t i = 0; i < LENGTH(classOfPrimArray); i++)
+        classOfPrimArray[i] = NULL;
     unlock();
 }
 
@@ -1217,6 +1315,9 @@ void Flint::freeAll(void) {
     freeAllExecution();
     freeAllClassLoader();
     freeAllConstUtf8();
+#if FLINT_ZIP_CLASS_ENTRY_CACHE_ENABLED
+    programEntryCache.removeAll();
+#endif /* FLINT_ZIP_CLASS_ENTRY_CACHE_ENABLED */
 }
 
 void Flint::reset(void) {
