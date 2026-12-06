@@ -15,6 +15,19 @@
  * sync() is called by the display present path with the Java surface pointer
  * so the platform can copy the GPU shadow back into the Java byte[].
  */
+enum FlintGfxOp {
+    FLINT_GFX_OP_DRAW_LINE = 1,
+    FLINT_GFX_OP_DRAW_RECT,
+    FLINT_GFX_OP_DRAW_ROUND_RECT,
+    FLINT_GFX_OP_FILL_ROUND_RECT,
+    FLINT_GFX_OP_DRAW_ELLIPSE,
+    FLINT_GFX_OP_FILL_ELLIPSE,
+    FLINT_GFX_OP_DRAW_ARC,
+    FLINT_GFX_OP_FILL_ARC,
+    FLINT_GFX_OP_DRAW_POLYGON,
+    FLINT_GFX_OP_FILL_POLYGON
+};
+
 struct FlintGfxSurfaceInfo {
     void *virt;        /* CPU-visible shadow pixels */
     uint64_t phys;     /* physical address for VO scanout */
@@ -38,6 +51,15 @@ struct FlintGfxHooks {
     /* Returns true when the fill was fully handled by hardware. */
     bool (*fillRect)(void *flint, void *graphics, uint32_t color,
                      int32_t x, int32_t y, int32_t w, int32_t h);
+
+    /* Geometry primitives.  For DRAW_LINE (x,y) is the start point and
+     * (w,h) is the end point; for the other ops they are the bounding box.
+     * points/pointCount are used by the polygon ops. */
+    bool (*geometry)(void *flint, void *graphics, int32_t op, uint32_t color,
+                     int32_t x, int32_t y, int32_t w, int32_t h,
+                     int32_t r1, int32_t r2, int32_t r3, int32_t r4,
+                     float startAngle, float sweepAngle,
+                     const void *points, int32_t pointCount);
 
     /* Copy the dirty rectangle of the GPU shadow back into Java memory. */
     void (*sync)(const void *javaData, int32_t x, int32_t y, int32_t w, int32_t h);

@@ -293,6 +293,19 @@ static inline bool flintGfxHookFillRect(FNIEnv *env, jobject obj, uint32_t color
            hooks->fillRect((void *)((FExec *)env)->getFlint(), (void *)obj, color, x, y, w, h);
 }
 
+static inline bool flintGfxHookGeometry(FNIEnv *env, jobject obj, int32_t op, uint32_t color,
+                                        int32_t x, int32_t y, int32_t w, int32_t h,
+                                        int32_t r1 = 0, int32_t r2 = 0, int32_t r3 = 0, int32_t r4 = 0,
+                                        float startAngle = 0, float sweepAngle = 0,
+                                        const void *points = NULL, int32_t pointCount = 0) {
+    if (!FlintGfxGetHooks) return false;
+    FlintGfxHooks *hooks = FlintGfxGetHooks();
+    return hooks != NULL && hooks->geometry != NULL &&
+           hooks->geometry((void *)((FExec *)env)->getFlint(), (void *)obj, op, color,
+                           x, y, w, h, r1, r2, r3, r4, startAngle, sweepAngle,
+                           points, pointCount);
+}
+
 class Argb8888GfxInitHelper : public Argb8888Gfx {
 public:
     Argb8888GfxInitHelper(JArgb8888Gfx jgfx, FNIEnv *env) : Argb8888Gfx(
@@ -345,6 +358,7 @@ jvoid NativeArgb8888Graphics_Clear4(FNIEnv *env, jobject obj, jint c, jint x, ji
 }
 
 jvoid NativeArgb8888Graphics_DrawLine(FNIEnv *env, jobject obj, jint c, jint x1, jint y1, jint x2, jint y2) {
+    if (flintGfxHookGeometry(env, obj, FLINT_GFX_OP_DRAW_LINE, (uint32_t)c, x1, y1, x2, y2)) return;
     Argb8888GfxInitHelper g((JArgb8888Gfx)obj, env);
     jint color = colorArgb8888(c);
     jint ox = ((JArgb8888Gfx)obj)->getX();
@@ -353,6 +367,7 @@ jvoid NativeArgb8888Graphics_DrawLine(FNIEnv *env, jobject obj, jint c, jint x1,
 }
 
 jvoid NativeArgb8888Graphics_DrawRect(FNIEnv *env, jobject obj, jint c, jint x, jint y, jint w, jint h) {
+    if (flintGfxHookGeometry(env, obj, FLINT_GFX_OP_DRAW_RECT, (uint32_t)c, x, y, w, h)) return;
     Argb8888GfxInitHelper g((JArgb8888Gfx)obj, env);
     jint color = colorArgb8888(c);
     jint ox = ((JArgb8888Gfx)obj)->getX();
@@ -370,6 +385,7 @@ jvoid NativeArgb8888Graphics_FillRect(FNIEnv *env, jobject obj, jint c, jint x, 
 }
 
 jvoid NativeArgb8888Graphics_DrawRoundRect(FNIEnv *env, jobject obj, jint c, jint x, jint y, jint w, jint h, jint r1, jint r2, jint r3, jint r4) {
+    if (flintGfxHookGeometry(env, obj, FLINT_GFX_OP_DRAW_ROUND_RECT, (uint32_t)c, x, y, w, h, r1, r2, r3, r4)) return;
     Argb8888GfxInitHelper g((JArgb8888Gfx)obj, env);
     jint color = colorArgb8888(c);
     jint ox = ((JArgb8888Gfx)obj)->getX();
@@ -385,6 +401,7 @@ jvoid NativeArgb8888Graphics_DrawRoundRect(FNIEnv *env, jobject obj, jint c, jin
 }
 
 jvoid NativeArgb8888Graphics_FillRoundRect(FNIEnv *env, jobject obj, jint c, jint x, jint y, jint w, jint h, jint r1, jint r2, jint r3, jint r4) {
+    if (flintGfxHookGeometry(env, obj, FLINT_GFX_OP_FILL_ROUND_RECT, (uint32_t)c, x, y, w, h, r1, r2, r3, r4)) return;
     Argb8888GfxInitHelper g((JArgb8888Gfx)obj, env);
     jint color = colorArgb8888(c);
     jint ox = ((JArgb8888Gfx)obj)->getX();
@@ -400,6 +417,7 @@ jvoid NativeArgb8888Graphics_FillRoundRect(FNIEnv *env, jobject obj, jint c, jin
 }
 
 jvoid NativeArgb8888Graphics_DrawEllipse(FNIEnv *env, jobject obj, jint c, jint x, jint y, jint w, jint h) {
+    if (flintGfxHookGeometry(env, obj, FLINT_GFX_OP_DRAW_ELLIPSE, (uint32_t)c, x, y, w, h)) return;
     Argb8888GfxInitHelper g((JArgb8888Gfx)obj, env);
     jint color = colorArgb8888(c);
     jint ox = ((JArgb8888Gfx)obj)->getX();
@@ -408,6 +426,7 @@ jvoid NativeArgb8888Graphics_DrawEllipse(FNIEnv *env, jobject obj, jint c, jint 
 }
 
 jvoid NativeArgb8888Graphics_FillEllipse(FNIEnv *env, jobject obj, jint c, jint x, jint y, jint w, jint h) {
+    if (flintGfxHookGeometry(env, obj, FLINT_GFX_OP_FILL_ELLIPSE, (uint32_t)c, x, y, w, h)) return;
     Argb8888GfxInitHelper g((JArgb8888Gfx)obj, env);
     jint color = colorArgb8888(c);
     jint ox = ((JArgb8888Gfx)obj)->getX();
@@ -416,19 +435,27 @@ jvoid NativeArgb8888Graphics_FillEllipse(FNIEnv *env, jobject obj, jint c, jint 
 }
 
 jvoid NativeArgb8888Graphics_DrawArc(FNIEnv *env, jobject obj, jint c, jint x, jint y, jint w, jint h, jfloat startAngle, jfloat sweepAngle) {
-    // TODO
+    if (flintGfxHookGeometry(env, obj, FLINT_GFX_OP_DRAW_ARC, (uint32_t)c, x, y, w, h,
+                             0, 0, 0, 0, startAngle, sweepAngle)) return;
 }
 
 jvoid NativeArgb8888Graphics_FillArc(FNIEnv *env, jobject obj, jint c, jint x, jint y, jint w, jint h, jfloat startAngle, jfloat sweepAngle) {
-    // TODO
+    if (flintGfxHookGeometry(env, obj, FLINT_GFX_OP_FILL_ARC, (uint32_t)c, x, y, w, h,
+                             0, 0, 0, 0, startAngle, sweepAngle)) return;
 }
 
 jvoid NativeArgb8888Graphics_DrawPolygon(FNIEnv *env, jobject obj, jint c, jobject points) {
-    // TODO
+    if (points != NULL &&
+        flintGfxHookGeometry(env, obj, FLINT_GFX_OP_DRAW_POLYGON, (uint32_t)c, 0, 0, 0, 0,
+                             0, 0, 0, 0, 0, 0, points, ((JObjectArray *)points)->getLength()))
+        return;
 }
 
 jvoid NativeArgb8888Graphics_FillPolygon(FNIEnv *env, jobject obj, jint c, jobject points) {
-    // TODO
+    if (points != NULL &&
+        flintGfxHookGeometry(env, obj, FLINT_GFX_OP_FILL_POLYGON, (uint32_t)c, 0, 0, 0, 0,
+                             0, 0, 0, 0, 0, 0, points, ((JObjectArray *)points)->getLength()))
+        return;
 }
 
 jvoid NativeArgb8888Graphics_DrawString(FNIEnv *env, jobject obj, jstring str, jobject font, jint c, jint x, jint y) {
