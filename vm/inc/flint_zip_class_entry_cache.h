@@ -3,6 +3,7 @@
 #define __FLINT_ZIP_CLASS_ENTRY_CACHE_H
 
 #include "flint_default_conf.h"
+#include <string.h>
 
 #if FLINT_ZIP_CLASS_ENTRY_CACHE_ENABLED
 
