@@ -1,5 +1,15 @@
 # Change Log
 
+## V2.7.0
+
+- Support 64-bit systems.
+  - The debugger protocol on 32-bit systems is unchanged, so older debugger clients still work.
+  - On 64-bit systems, object addresses are 8 bytes and the response code has bit 7 set. A debugger client that supports 64-bit is required.
+- Add the `sun.arch.data.model` and `flint.arch.data.model` system properties to identify the CPU data model.
+- Improve application startup speed with the optional `FLINT_ZIP_CLASS_ENTRY_CACHE_ENABLED` config (caches class entry locations in JAR files, uses extra RAM).
+- Add `Flint::init()`, which must be called once at startup.
+- **Breaking:** Removed `FlintAPI::System::openClassFile`.
+
 ## V2.6.0
 
 - New Java API support:
