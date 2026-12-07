@@ -2207,7 +2207,11 @@ void FExec::exec(bool initOpcodeLabels) {
                     ip += 3;
                     goto *opcodes[*ip];
                 }
-                case 'C':
+                case 'C': {
+                    fieldValue->setInt32((uint16_t)STACK_POP_I32());
+                    ip += 3;
+                    goto *opcodes[*ip];
+                }
                 case 'S': {
                     fieldValue->setInt32((int16_t)STACK_POP_I32());
                     ip += 3;
@@ -2308,7 +2312,10 @@ void FExec::exec(bool initOpcodeLabels) {
                 }
                 FieldValue *fieldValue = obj->getField(this, constField);
                 if (fieldValue == NULL) goto exception_handler;
-                fieldValue->setInt32((int16_t)value);
+                if (constField->nameAndType->desc[0] == 'C')
+                    fieldValue->setInt32((uint16_t)value);
+                else
+                    fieldValue->setInt32((int16_t)value);
                 ip += 3;
                 goto *opcodes[*ip];
             }
