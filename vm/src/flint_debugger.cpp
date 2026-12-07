@@ -1092,13 +1092,15 @@ bool FDbg::addBreakPoint(uint32_t pc, const char *clsName, const char *name, con
         uint8_t *code = method->getJavaCode();
         for (uint8_t i = 0; i < breakPointCount; i++) {
             if (method == breakPoints[i].method && pc == breakPoints[i].pc) {
-                code[pc] = (uint8_t)OP_BREAKPOINT;
+                __atomic_exchange_n(&code[pc], (uint8_t)OP_BREAKPOINT, __ATOMIC_ACQ_REL);
                 return true;
             }
         }
-        new (&breakPoints[breakPointCount])BreakPoint(code[pc], pc, method);
+        BreakPoint *breakPoint = new (&breakPoints[breakPointCount])BreakPoint(code[pc], pc, method);
         breakPointCount++;
-        code[pc] = (uint8_t)OP_BREAKPOINT;
+        uint8_t opcode = __atomic_exchange_n(&code[pc], (uint8_t)OP_BREAKPOINT, __ATOMIC_ACQ_REL);
+        if (opcode != (uint8_t)OP_BREAKPOINT && opcode != (uint8_t)OP_BREAKPOINT_DUMMY)
+            breakPoint->opcode = opcode;
         return true;
     }
     return false;

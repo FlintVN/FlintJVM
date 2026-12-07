@@ -69,7 +69,10 @@ public:
 
     FieldValue *getField(ConstField *field) const;
     FieldValue *getField(const char *name) const;
-    FieldValue *getFieldByIndex(uint32_t index) const;
+
+    inline __attribute__((always_inline)) FieldValue *getFieldByIndex(uint32_t index) const {
+        return &fields[index];
+    }
 
     bool init(class Flint *flint, class FExec *ctx, class ClassLoader *loader, bool isStatic);
 

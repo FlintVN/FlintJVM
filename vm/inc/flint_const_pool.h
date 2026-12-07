@@ -65,6 +65,7 @@ private:
 
     friend class ClassLoader;
     friend class FieldsData;
+    friend class FExec;
 };
 
 class ConstMethod {

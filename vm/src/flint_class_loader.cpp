@@ -670,10 +670,6 @@ FieldValue *ClassLoader::getStaticField(FExec *ctx, const char *name) const {
     return ret;
 }
 
-FieldValue *ClassLoader::getStaticFieldByIndex(uint32_t index) const {
-    return staticFields->getFieldByIndex(index);
-}
-
 void ClassLoader::staticInitialized(void) {
     loaderFlags |= FLAG_STATIC_INIT;
 }

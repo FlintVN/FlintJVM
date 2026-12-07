@@ -37,6 +37,32 @@
 #define EXEC_RETURN()                       do { SYNC_STATE(); return; } while (0)
 #define THROW_NEW(...)                      do { SYNC_STATE(); FExec::throwNew(__VA_ARGS__); } while (0)
 
+#define QUICKEN(_op, _quickOp) do {                                                                             \
+    uint8_t _expected = (uint8_t)(_op);                                                                         \
+    if (*ip == _expected)                                                                                       \
+        __atomic_compare_exchange_n(                                                                            \
+            (uint8_t *)ip, &_expected, (uint8_t)(_quickOp),                                                     \
+            false, __ATOMIC_RELEASE, __ATOMIC_RELAXED                                                           \
+        );                                                                                                      \
+} while (0)
+
+#define QUICK_INSTANCE_FIELD(_slowOp, _objIndex)                                                                \
+    ConstField *constField = method->loader->getResolvedConstField(ARRAY_TO_INT16(&ip[1]));                     \
+    JObject *obj = (JObject *)stack[_objIndex];                                                                 \
+    if (constField == NULL || constField->fieldIndex == 0 || obj == NULL)                                       \
+        goto *opcodeLabels[_slowOp];                                                                            \
+    FieldValue *fieldValue = ((FieldsData *)obj->data)->getFieldByIndex(constField->fieldIndex & 0x7FFFFFFF)
+
+#define QUICK_STATIC_FIELD(_slowOp)                                                                             \
+    ConstField *constField = method->loader->getResolvedConstField(ARRAY_TO_INT16(&ip[1]));                     \
+    ClassLoader *clsLoader;                                                                                     \
+    if (                                                                                                        \
+        constField == NULL || constField->fieldIndex == 0 ||                                                    \
+        (clsLoader = constField->loader) == NULL ||                                                             \
+        clsLoader->getStaticInitStatus() != INITIALIZED                                                         \
+    ) goto *opcodeLabels[_slowOp];                                                                              \
+    FieldValue *fieldValue = clsLoader->getStaticFieldByIndex(constField->fieldIndex & 0x7FFFFFFF)
+
 static const void **opcodeLabelsStop = NULL;
 static const void **opcodeLabelsExit = NULL;
 
@@ -2190,17 +2216,20 @@ void FExec::exec(bool initOpcodeLabels) {
                 case 'J':
                 case 'D': {
                     STACK_PUSH_I64(fieldValue->getInt64());
+                    if (initStatus == INITIALIZED) QUICKEN(OP_GETSTATIC, OP_GETSTATIC_Q64);
                     ip += 3;
                     goto *opcodes[*ip];
                 }
                 case 'L':
                 case '[': {
                     PUSH_OBJ(fieldValue->getObj());
+                    if (initStatus == INITIALIZED) QUICKEN(OP_GETSTATIC, OP_GETSTATIC_QA);
                     ip += 3;
                     goto *opcodes[*ip];
                 }
                 default: {
                     STACK_PUSH_I32(fieldValue->getInt32());
+                    if (initStatus == INITIALIZED) QUICKEN(OP_GETSTATIC, OP_GETSTATIC_Q32);
                     ip += 3;
                     goto *opcodes[*ip];
                 }
@@ -2238,33 +2267,39 @@ void FExec::exec(bool initOpcodeLabels) {
                 case 'Z':
                 case 'B': {
                     fieldValue->setInt32((int8_t)STACK_POP_I32());
+                    if (initStatus == INITIALIZED) QUICKEN(OP_PUTSTATIC, OP_PUTSTATIC_QB);
                     ip += 3;
                     goto *opcodes[*ip];
                 }
                 case 'C': {
                     fieldValue->setInt32((uint16_t)STACK_POP_I32());
+                    if (initStatus == INITIALIZED) QUICKEN(OP_PUTSTATIC, OP_PUTSTATIC_QC);
                     ip += 3;
                     goto *opcodes[*ip];
                 }
                 case 'S': {
                     fieldValue->setInt32((int16_t)STACK_POP_I32());
+                    if (initStatus == INITIALIZED) QUICKEN(OP_PUTSTATIC, OP_PUTSTATIC_QS);
                     ip += 3;
                     goto *opcodes[*ip];
                 }
                 case 'J':
                 case 'D': {
                     fieldValue->setInt64(STACK_POP_I64());
+                    if (initStatus == INITIALIZED) QUICKEN(OP_PUTSTATIC, OP_PUTSTATIC_Q64);
                     ip += 3;
                     goto *opcodes[*ip];
                 }
                 case 'L':
                 case '[': {
                     fieldValue->setObj(STACK_POP_OBJ());
+                    if (initStatus == INITIALIZED) QUICKEN(OP_PUTSTATIC, OP_PUTSTATIC_QA);
                     ip += 3;
                     goto *opcodes[*ip];
                 }
                 default: {
                     fieldValue->setInt32(STACK_POP_I32());
+                    if (initStatus == INITIALIZED) QUICKEN(OP_PUTSTATIC, OP_PUTSTATIC_Q32);
                     ip += 3;
                     goto *opcodes[*ip];
                 }
@@ -2300,17 +2335,20 @@ void FExec::exec(bool initOpcodeLabels) {
             case 'J':
             case 'D': {
                 STACK_PUSH_I64(fieldValue->getInt64());
+                QUICKEN(OP_GETFIELD, OP_GETFIELD_Q64);
                 ip += 3;
                 goto *opcodes[*ip];
             }
             case 'L':
             case '[': {
                 PUSH_OBJ(fieldValue->getObj());
+                QUICKEN(OP_GETFIELD, OP_GETFIELD_QA);
                 ip += 3;
                 goto *opcodes[*ip];
             }
             default: {
                 STACK_PUSH_I32(fieldValue->getInt32());
+                QUICKEN(OP_GETFIELD, OP_GETFIELD_Q32);
                 ip += 3;
                 goto *opcodes[*ip];
             }
@@ -2332,6 +2370,7 @@ void FExec::exec(bool initOpcodeLabels) {
                 FieldValue *fieldValue = obj->getField(this, constField);
                 if (fieldValue == NULL) goto exception_handler;
                 fieldValue->setInt32((int8_t)value);
+                QUICKEN(OP_PUTFIELD, OP_PUTFIELD_QB);
                 ip += 3;
                 goto *opcodes[*ip];
             }
@@ -2346,10 +2385,14 @@ void FExec::exec(bool initOpcodeLabels) {
                 }
                 FieldValue *fieldValue = obj->getField(this, constField);
                 if (fieldValue == NULL) goto exception_handler;
-                if (constField->nameAndType->desc[0] == 'C')
+                if (constField->nameAndType->desc[0] == 'C') {
                     fieldValue->setInt32((uint16_t)value);
-                else
+                    QUICKEN(OP_PUTFIELD, OP_PUTFIELD_QC);
+                }
+                else {
                     fieldValue->setInt32((int16_t)value);
+                    QUICKEN(OP_PUTFIELD, OP_PUTFIELD_QS);
+                }
                 ip += 3;
                 goto *opcodes[*ip];
             }
@@ -2365,6 +2408,7 @@ void FExec::exec(bool initOpcodeLabels) {
                 FieldValue *fieldValue = obj->getField(this, constField);
                 if (fieldValue == NULL) goto exception_handler;
                 fieldValue->setInt64(value);
+                QUICKEN(OP_PUTFIELD, OP_PUTFIELD_Q64);
                 ip += 3;
                 goto *opcodes[*ip];
             }
@@ -2380,6 +2424,7 @@ void FExec::exec(bool initOpcodeLabels) {
                 FieldValue *fieldValue = obj->getField(this, constField);
                 if (fieldValue == NULL) goto exception_handler;
                 fieldValue->setObj(value);
+                QUICKEN(OP_PUTFIELD, OP_PUTFIELD_QA);
                 ip += 3;
                 goto *opcodes[*ip];
             }
@@ -2394,10 +2439,127 @@ void FExec::exec(bool initOpcodeLabels) {
                 FieldValue *fieldValue = obj->getField(this, constField);
                 if (fieldValue == NULL) goto exception_handler;
                 fieldValue->setInt32(value);
+                QUICKEN(OP_PUTFIELD, OP_PUTFIELD_Q32);
                 ip += 3;
                 goto *opcodes[*ip];
             }
         }
+    }
+    op_getfield_q32: {
+        QUICK_INSTANCE_FIELD(OP_GETFIELD, sp);
+        stack[sp] = (intptr_t)fieldValue->getInt32();
+        ip += 3;
+        goto *opcodes[*ip];
+    }
+    op_getfield_q64: {
+        QUICK_INSTANCE_FIELD(OP_GETFIELD, sp);
+        sp--;
+        STACK_PUSH_I64(fieldValue->getInt64());
+        ip += 3;
+        goto *opcodes[*ip];
+    }
+    op_getfield_qa: {
+        QUICK_INSTANCE_FIELD(OP_GETFIELD, sp);
+        sp--;
+        PUSH_OBJ(fieldValue->getObj());
+        ip += 3;
+        goto *opcodes[*ip];
+    }
+    op_putfield_q32: {
+        QUICK_INSTANCE_FIELD(OP_PUTFIELD, sp - 1);
+        fieldValue->setInt32((int32_t)stack[sp]);
+        sp -= 2;
+        ip += 3;
+        goto *opcodes[*ip];
+    }
+    op_putfield_qb: {
+        QUICK_INSTANCE_FIELD(OP_PUTFIELD, sp - 1);
+        fieldValue->setInt32((int8_t)stack[sp]);
+        sp -= 2;
+        ip += 3;
+        goto *opcodes[*ip];
+    }
+    op_putfield_qc: {
+        QUICK_INSTANCE_FIELD(OP_PUTFIELD, sp - 1);
+        fieldValue->setInt32((uint16_t)stack[sp]);
+        sp -= 2;
+        ip += 3;
+        goto *opcodes[*ip];
+    }
+    op_putfield_qs: {
+        QUICK_INSTANCE_FIELD(OP_PUTFIELD, sp - 1);
+        fieldValue->setInt32((int16_t)stack[sp]);
+        sp -= 2;
+        ip += 3;
+        goto *opcodes[*ip];
+    }
+    op_putfield_q64: {
+        QUICK_INSTANCE_FIELD(OP_PUTFIELD, sp - 2);
+        fieldValue->setInt64(STACK_POP_I64());
+        sp--;
+        ip += 3;
+        goto *opcodes[*ip];
+    }
+    op_putfield_qa: {
+        QUICK_INSTANCE_FIELD(OP_PUTFIELD, sp - 1);
+        fieldValue->setObj((JObject *)stack[sp]);
+        sp -= 2;
+        ip += 3;
+        goto *opcodes[*ip];
+    }
+    op_getstatic_q32: {
+        QUICK_STATIC_FIELD(OP_GETSTATIC);
+        STACK_PUSH_I32(fieldValue->getInt32());
+        ip += 3;
+        goto *opcodes[*ip];
+    }
+    op_getstatic_q64: {
+        QUICK_STATIC_FIELD(OP_GETSTATIC);
+        STACK_PUSH_I64(fieldValue->getInt64());
+        ip += 3;
+        goto *opcodes[*ip];
+    }
+    op_getstatic_qa: {
+        QUICK_STATIC_FIELD(OP_GETSTATIC);
+        PUSH_OBJ(fieldValue->getObj());
+        ip += 3;
+        goto *opcodes[*ip];
+    }
+    op_putstatic_q32: {
+        QUICK_STATIC_FIELD(OP_PUTSTATIC);
+        fieldValue->setInt32(STACK_POP_I32());
+        ip += 3;
+        goto *opcodes[*ip];
+    }
+    op_putstatic_qb: {
+        QUICK_STATIC_FIELD(OP_PUTSTATIC);
+        fieldValue->setInt32((int8_t)STACK_POP_I32());
+        ip += 3;
+        goto *opcodes[*ip];
+    }
+    op_putstatic_qc: {
+        QUICK_STATIC_FIELD(OP_PUTSTATIC);
+        fieldValue->setInt32((uint16_t)STACK_POP_I32());
+        ip += 3;
+        goto *opcodes[*ip];
+    }
+    op_putstatic_qs: {
+        QUICK_STATIC_FIELD(OP_PUTSTATIC);
+        fieldValue->setInt32((int16_t)STACK_POP_I32());
+        ip += 3;
+        goto *opcodes[*ip];
+    }
+    op_putstatic_q64: {
+        QUICK_STATIC_FIELD(OP_PUTSTATIC);
+        fieldValue->setInt64(STACK_POP_I64());
+        ip += 3;
+        goto *opcodes[*ip];
+    }
+    op_putstatic_qa: {
+        QUICK_STATIC_FIELD(OP_PUTSTATIC);
+        fieldValue->setObj(STACK_POP_OBJ());
+        ip += 3;
+        goto *opcodes[*ip];
     }
     op_invokevirtual: {
         ConstMethod *constMethod = method->loader->getConstMethod(this, ARRAY_TO_INT16(&ip[1]));
