@@ -40,6 +40,34 @@
 static const void **opcodeLabelsStop = NULL;
 static const void **opcodeLabelsExit = NULL;
 
+static inline __attribute__((always_inline)) int32_t execF2I(float value) {
+    if (value != value) return 0;
+    if (value >= 2147483648.0f) return INT32_MAX;
+    if (value < -2147483648.0f) return INT32_MIN;
+    return (int32_t)value;
+}
+
+static inline __attribute__((always_inline)) int64_t execF2L(float value) {
+    if (value != value) return 0;
+    if (value >= 9223372036854775808.0f) return INT64_MAX;
+    if (value < -9223372036854775808.0f) return INT64_MIN;
+    return (int64_t)value;
+}
+
+static inline __attribute__((always_inline)) int32_t execD2I(double value) {
+    if (value != value) return 0;
+    if (value >= 2147483648.0) return INT32_MAX;
+    if (value <= -2147483649.0) return INT32_MIN;
+    return (int32_t)value;
+}
+
+static inline __attribute__((always_inline)) int64_t execD2L(double value) {
+    if (value != value) return 0;
+    if (value >= 9223372036854775808.0) return INT64_MAX;
+    if (value < -9223372036854775808.0) return INT64_MIN;
+    return (int64_t)value;
+}
+
 static inline __attribute__((always_inline)) void execPushInt64(intptr_t *stack, int32_t &sp, int64_t value) {
 #if ARCH_32BIT
     stack[++sp] = (intptr_t)(uint32_t)value;
@@ -1715,7 +1743,10 @@ void FExec::exec(bool initOpcodeLabels) {
         int32_t value1 = STACK_POP_I32();
         if (value2 == 0)
             goto divided_by_zero_excp;
-        STACK_PUSH_I32(value1 / value2);
+        if (value2 == -1)
+            STACK_PUSH_I32(0u - (uint32_t)value1);
+        else
+            STACK_PUSH_I32(value1 / value2);
         ip++;
         goto *opcodes[*ip];
     }
@@ -1724,7 +1755,10 @@ void FExec::exec(bool initOpcodeLabels) {
         int64_t value1 = STACK_POP_I64();
         if (value2 == 0)
             goto divided_by_zero_excp;
-        STACK_PUSH_I64(value1 / value2);
+        if (value2 == -1)
+            STACK_PUSH_I64((int64_t)(0ull - (uint64_t)value1));
+        else
+            STACK_PUSH_I64(value1 / value2);
         ip++;
         goto *opcodes[*ip];
     }
@@ -1747,7 +1781,7 @@ void FExec::exec(bool initOpcodeLabels) {
         int32_t value1 = STACK_POP_I32();
         if (value2 == 0)
             goto divided_by_zero_excp;
-        STACK_PUSH_I32(value1 % value2);
+        STACK_PUSH_I32((value2 == -1) ? 0 : (value1 % value2));
         ip++;
         goto *opcodes[*ip];
     }
@@ -1756,7 +1790,7 @@ void FExec::exec(bool initOpcodeLabels) {
         int64_t value1 = STACK_POP_I64();
         if (value2 == 0)
             goto divided_by_zero_excp;
-        STACK_PUSH_I64(value1 % value2);
+        STACK_PUSH_I64((value2 == -1) ? 0 : (value1 % value2));
         ip++;
         goto *opcodes[*ip];
     }
@@ -1793,42 +1827,42 @@ void FExec::exec(bool initOpcodeLabels) {
     op_ishl: {
         int32_t position = STACK_POP_I32();
         int32_t value = STACK_POP_I32();
-        STACK_PUSH_I32(value << position);
+        STACK_PUSH_I32((uint32_t)value << (position & 0x1F));
         ip++;
         goto *opcodes[*ip];
     }
     op_lshl: {
         int32_t position = STACK_POP_I32();
         int64_t value = STACK_POP_I64();
-        STACK_PUSH_I64(value << position);
+        STACK_PUSH_I64((int64_t)((uint64_t)value << (position & 0x3F)));
         ip++;
         goto *opcodes[*ip];
     }
     op_ishr: {
         int32_t position = STACK_POP_I32();
         int32_t value = STACK_POP_I32();
-        STACK_PUSH_I32(value >> position);
+        STACK_PUSH_I32(value >> (position & 0x1F));
         ip++;
         goto *opcodes[*ip];
     }
     op_lshr: {
         int32_t position = STACK_POP_I32();
         int64_t value = STACK_POP_I64();
-        STACK_PUSH_I64(value >> position);
+        STACK_PUSH_I64(value >> (position & 0x3F));
         ip++;
         goto *opcodes[*ip];
     }
     op_iushr: {
         int32_t position = STACK_POP_I32();
         uint32_t value = STACK_POP_I32();
-        STACK_PUSH_I32(value >> position);
+        STACK_PUSH_I32(value >> (position & 0x1F));
         ip++;
         goto *opcodes[*ip];
     }
     op_lushr: {
         int32_t position = STACK_POP_I32();
         uint64_t value = STACK_POP_I64();
-        STACK_PUSH_I64(value >> position);
+        STACK_PUSH_I64(value >> (position & 0x3F));
         ip++;
         goto *opcodes[*ip];
     }
@@ -1905,11 +1939,11 @@ void FExec::exec(bool initOpcodeLabels) {
         ip++;
         goto *opcodes[*ip];
     op_f2i:
-        stack[sp] = (intptr_t)(int32_t)__builtin_bit_cast(float, (int32_t)stack[sp]);
+        stack[sp] = (intptr_t)execF2I(__builtin_bit_cast(float, (int32_t)stack[sp]));
         ip++;
         goto *opcodes[*ip];
     op_f2l:
-        STACK_PUSH_I64(STACK_POP_F32());
+        STACK_PUSH_I64(execF2L(STACK_POP_F32()));
         ip++;
         goto *opcodes[*ip];
     op_f2d:
@@ -1917,11 +1951,11 @@ void FExec::exec(bool initOpcodeLabels) {
         ip++;
         goto *opcodes[*ip];
     op_d2i:
-        STACK_PUSH_I32(STACK_POP_F64());
+        STACK_PUSH_I32(execD2I(STACK_POP_F64()));
         ip++;
         goto *opcodes[*ip];
     op_d2l:
-        STACK_PUSH_I64(STACK_POP_F64());
+        STACK_PUSH_I64(execD2L(STACK_POP_F64()));
         ip++;
         goto *opcodes[*ip];
     op_d2f:
