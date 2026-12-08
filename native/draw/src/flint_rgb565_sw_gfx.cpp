@@ -1103,9 +1103,17 @@ static void drawChar(Rgb565GfxHelper *g, const CharInfo *c, uint32_t color, int3
     }
 }
 
+void Rgb565Gfx::drawChar(uint32_t unicode, Font *font, uint32_t color, int32_t x, int32_t y) {
+    if (x > clipX2 || y > clipY2) return;
+
+    const CharInfo *c = font->getChar(unicode);
+    if (c != NULL)
+        ::drawChar((Rgb565GfxHelper *)this, c, color, x, y);
+    else
+        fillRect(color, x, y, font->getStdWidth(), font->getStdHeight());
+}
+
 void Rgb565Gfx::drawLatin1(uint8_t *str, uint32_t len, Font *font, uint32_t color, int32_t x, int32_t y) {
-    uint8_t stdWidth = font->getStdWidth();
-    uint8_t stdHeight = font->getStdHeight();
     uint8_t space = font->getSpaceWidth();
     space = GFX_MAX(space / 4, 1);
 
@@ -1113,19 +1121,18 @@ void Rgb565Gfx::drawLatin1(uint8_t *str, uint32_t len, Font *font, uint32_t colo
         if (x > clipX2) return;
         const CharInfo *c = font->getChar(*str++);
         if (c != NULL) {
-            drawChar((Rgb565GfxHelper *)this, c, color, x, y);
+            ::drawChar((Rgb565GfxHelper *)this, c, color, x, y);
             x += c->getWidth() + space;
         }
         else {
-            fillRect(color, x, y, stdWidth, stdHeight);
+            uint8_t stdWidth = font->getStdWidth();
+            fillRect(color, x, y, stdWidth, font->getStdHeight());
             x += stdWidth + space;
         }
     }
 }
 
 void Rgb565Gfx::drawUTF16(uint8_t *str, uint32_t len, Font *font, uint32_t color, int32_t x, int32_t y) {
-    uint8_t stdWidth = font->getStdWidth();
-    uint8_t stdHeight = font->getStdHeight();
     uint8_t space = font->getSpaceWidth();
     space = GFX_MAX(space / 4, 1);
 
@@ -1134,11 +1141,12 @@ void Rgb565Gfx::drawUTF16(uint8_t *str, uint32_t len, Font *font, uint32_t color
         uint16_t unicode = str[0] | (str[1] << 8);
         const CharInfo *c = font->getChar(unicode);
         if (c != NULL) {
-            drawChar((Rgb565GfxHelper *)this, c, color, x, y);
+            ::drawChar((Rgb565GfxHelper *)this, c, color, x, y);
             x += c->getWidth() + space;
         }
         else {
-            fillRect(color, x, y, stdWidth, stdHeight);
+            uint8_t stdWidth = font->getStdWidth();
+            fillRect(color, x, y, stdWidth, font->getStdHeight());
             x += stdWidth + space;
         }
         str += 2;
