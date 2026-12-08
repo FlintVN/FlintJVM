@@ -25,6 +25,18 @@ public:
     void setClipH(int32_t h) { getFieldByIndex(7)->setInt32(h); }
 } *JGfx;
 
+static void measureChar(uint32_t unicode, Font *font, uint32_t *width, uint32_t *height) {
+    const CharInfo *c = font->getChar(unicode);
+    if (c != NULL) {
+        *width = c->getWidth();
+        *height = c->getHeight() + c->getYOffset();
+    }
+    else {
+        *width = font->getStdWidth();
+        *height = font->getStdHeight();
+    }
+}
+
 static void measureStringLatin1(uint8_t *str, uint32_t len, Font *font, uint32_t *width, uint32_t *height) {
     uint8_t stdHeight = font->getStdHeight();
 
@@ -52,7 +64,7 @@ static void measureStringLatin1(uint8_t *str, uint32_t len, Font *font, uint32_t
             if (stdHeight > txtH) txtH = stdHeight;
         }
     }
-    if (txtW > space) txtW -= space;
+    if (txtW >= space) txtW -= space;
 
     *width = txtW;
     *height = txtH;
@@ -87,7 +99,7 @@ static void measureStringUTF16(uint8_t *str, uint32_t len, Font *font, uint32_t 
         }
         str += 2;
     }
-    if (txtW > space) txtW -= space;
+    if (txtW >= space) txtW -= space;
 
     *width = txtW;
     *height = txtH;
@@ -132,6 +144,19 @@ jvoid NativeGraphics_SetClip0(FNIEnv *env, jobject obj, jint x, jint y, jint w, 
     }
 }
 
+jobject NativeGraphics_MeasureChar(FNIEnv *env, jchar c, jobject font) {
+    uint32_t w = 0, h = 0;
+    Font *f = (Font *)((jbyteArray)font->getFieldByIndex(0)->getObj())->getData();
+    measureChar((uint32_t)c, f, &w, &h);
+
+    jobject size = env->newObject(env->findClass("flint/drawing/Size"));
+    if (size != NULL) {
+        size->getFieldByIndex(0)->setInt32(w);
+        size->getFieldByIndex(1)->setInt32(h);
+    }
+    return size;
+}
+
 jobject NativeGraphics_MeasureString(FNIEnv *env, jstring str, jobject font) {
     uint32_t w = 0, h = 0;
     Font *f = (Font *)((jbyteArray)font->getFieldByIndex(0)->getObj())->getData();
@@ -156,6 +181,13 @@ jobject NativeGraphics_MeasureString(FNIEnv *env, jstring str, jobject font) {
     return size;
 }
 
+jint NativeGraphics_MeasureCharWidth(FNIEnv *env, jchar c, jobject font) {
+    uint32_t w = 0, h = 0;
+    Font *f = (Font *)((jbyteArray)font->getFieldByIndex(0)->getObj())->getData();
+    measureChar((uint32_t)c, f, &w, &h);
+    return w;
+}
+
 jint NativeGraphics_MeasureStringWidth(FNIEnv *env, jstring str, jobject font) {
     uint32_t w = 0, h = 0;
     Font *f = (Font *)((jbyteArray)font->getFieldByIndex(0)->getObj())->getData();
@@ -172,6 +204,13 @@ jint NativeGraphics_MeasureStringWidth(FNIEnv *env, jstring str, jobject font) {
             measureStringUTF16(txt, len, f, &w, &h);
     }
     return w;
+}
+
+jint NativeGraphics_MeasureCharHeight(FNIEnv *env, jchar c, jobject font) {
+    uint32_t w = 0, h = 0;
+    Font *f = (Font *)((jbyteArray)font->getFieldByIndex(0)->getObj())->getData();
+    measureChar((uint32_t)c, f, &w, &h);
+    return h;
 }
 
 jint NativeGraphics_MeasureStringHeight(FNIEnv *env, jstring str, jobject font) {
