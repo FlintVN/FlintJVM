@@ -84,6 +84,19 @@ static void measureStringUTF16(uint8_t *str, uint32_t len, Font *font, uint32_t 
     *height = txtH;
 }
 
+static bool checkStringIndex(FNIEnv *env, jstring str, jint beginIndex, jint endIndex) {
+    if (str == NULL) {
+        env->throwNew(env->findClass("java/lang/NullPointerException"), "str must not be null");
+        return false;
+    }
+    int length = str->getLength();
+    if (beginIndex < 0 || endIndex > length || beginIndex > endIndex) {
+        env->throwNew(env->findClass("java/lang/StringIndexOutOfBoundsException"), "Index out of bounds");
+        return false;
+    }
+    return true;
+}
+
 jobject NativeFont_MeasureChar(FNIEnv *env, jobject font, jchar c) {
     uint32_t w = 0, h = 0;
     Font *f = (Font *)((jbyteArray)font->getFieldByIndex(0)->getObj())->getData();
@@ -97,7 +110,7 @@ jobject NativeFont_MeasureChar(FNIEnv *env, jobject font, jchar c) {
     return size;
 }
 
-jobject NativeFont_MeasureString(FNIEnv *env, jobject font, jstring str) {
+jobject NativeFont_MeasureString0(FNIEnv *env, jobject font, jstring str) {
     uint32_t w = 0, h = 0;
     Font *f = (Font *)((jbyteArray)font->getFieldByIndex(0)->getObj())->getData();
 
@@ -111,6 +124,32 @@ jobject NativeFont_MeasureString(FNIEnv *env, jobject font, jstring str) {
             measureStringLatin1(txt, len, f, &w, &h);
         else
             measureStringUTF16(txt, len, f, &w, &h);
+    }
+
+    jobject size = env->newObject(env->findClass("flint/drawing/Size"));
+    if (size != NULL) {
+        size->getFieldByIndex(0)->setInt32(w);
+        size->getFieldByIndex(1)->setInt32(h);
+    }
+    return size;
+}
+
+jobject NativeFont_MeasureString1(FNIEnv *env, jobject font, jstring str, jint beginIndex, jint endIndex) {
+    if (!checkStringIndex(env, str, beginIndex, endIndex)) return NULL;
+
+    uint32_t w = 0, h = 0;
+    Font *f = (Font *)((jbyteArray)font->getFieldByIndex(0)->getObj())->getData();
+    uint32_t len = endIndex - beginIndex;
+
+    if (len == 0)
+        measureStringLatin1(NULL, 0, f, &w, &h);
+    else {
+        uint8_t coder = str->getCoder();
+        uint8_t *txt = (uint8_t *)str->getAscii();
+        if (coder == 0)
+            measureStringLatin1(&txt[beginIndex], len, f, &w, &h);
+        else
+            measureStringUTF16(&txt[beginIndex << 1], len, f, &w, &h);
     }
 
     jobject size = env->newObject(env->findClass("flint/drawing/Size"));
@@ -128,7 +167,7 @@ jint NativeFont_MeasureCharWidth(FNIEnv *env, jobject font, jchar c) {
     return w;
 }
 
-jint NativeFont_MeasureStringWidth(FNIEnv *env, jobject font, jstring str) {
+jint NativeFont_MeasureStringWidth0(FNIEnv *env, jobject font, jstring str) {
     uint32_t w = 0, h = 0;
     Font *f = (Font *)((jbyteArray)font->getFieldByIndex(0)->getObj())->getData();
 
@@ -146,6 +185,26 @@ jint NativeFont_MeasureStringWidth(FNIEnv *env, jobject font, jstring str) {
     return w;
 }
 
+jint NativeFont_MeasureStringWidth1(FNIEnv *env, jobject font, jstring str, jint beginIndex, jint endIndex) {
+    if (!checkStringIndex(env, str, beginIndex, endIndex)) return 0;
+
+    uint32_t w = 0, h = 0;
+    Font *f = (Font *)((jbyteArray)font->getFieldByIndex(0)->getObj())->getData();
+    uint32_t len = endIndex - beginIndex;
+
+    if (len == 0)
+        measureStringLatin1(NULL, 0, f, &w, &h);
+    else {
+        uint8_t coder = str->getCoder();
+        uint8_t *txt = (uint8_t *)str->getAscii();
+        if (coder == 0)
+            measureStringLatin1(&txt[beginIndex], len, f, &w, &h);
+        else
+            measureStringUTF16(&txt[beginIndex << 1], len, f, &w, &h);
+    }
+    return w;
+}
+
 jint NativeFont_MeasureCharHeight(FNIEnv *env, jobject font, jchar c) {
     uint32_t w = 0, h = 0;
     Font *f = (Font *)((jbyteArray)font->getFieldByIndex(0)->getObj())->getData();
@@ -153,7 +212,7 @@ jint NativeFont_MeasureCharHeight(FNIEnv *env, jobject font, jchar c) {
     return h;
 }
 
-jint NativeFont_MeasureStringHeight(FNIEnv *env, jobject font, jstring str) {
+jint NativeFont_MeasureStringHeight0(FNIEnv *env, jobject font, jstring str) {
     uint32_t w = 0, h = 0;
     Font *f = (Font *)((jbyteArray)font->getFieldByIndex(0)->getObj())->getData();
 
@@ -167,6 +226,26 @@ jint NativeFont_MeasureStringHeight(FNIEnv *env, jobject font, jstring str) {
             measureStringLatin1(txt, len, f, &w, &h);
         else
             measureStringUTF16(txt, len, f, &w, &h);
+    }
+    return h;
+}
+
+jint NativeFont_MeasureStringHeight1(FNIEnv *env, jobject font, jstring str, jint beginIndex, jint endIndex) {
+    if (!checkStringIndex(env, str, beginIndex, endIndex)) return 0;
+
+    uint32_t w = 0, h = 0;
+    Font *f = (Font *)((jbyteArray)font->getFieldByIndex(0)->getObj())->getData();
+    uint32_t len = endIndex - beginIndex;
+
+    if (len == 0)
+        measureStringLatin1(NULL, 0, f, &w, &h);
+    else {
+        uint8_t coder = str->getCoder();
+        uint8_t *txt = (uint8_t *)str->getAscii();
+        if (coder == 0)
+            measureStringLatin1(&txt[beginIndex], len, f, &w, &h);
+        else
+            measureStringUTF16(&txt[beginIndex << 1], len, f, &w, &h);
     }
     return h;
 }
