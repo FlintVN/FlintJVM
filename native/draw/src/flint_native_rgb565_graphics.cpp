@@ -98,7 +98,7 @@ jvoid NativeRgb565Graphics_DrawRoundRect(FNIEnv *env, jobject obj, jint c, jint 
     if (r3 < 0) r3 = 0;
     if (r4 < 0) r4 = 0;
     if (!r1 && !r2 && !r3 && !r4)
-        g.fillRect(color, x + ox, y + oy, w, h);
+        g.drawRect(color, x + ox, y + oy, w, h);
     else
         g.drawRoundRect(color, x + ox, y + oy, w, h, r1, r2, r3, r4);
 }

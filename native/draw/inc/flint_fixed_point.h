@@ -268,12 +268,12 @@ public:
 
     friend constexpr inline __attribute__((always_inline)) FP round(const FP x) {
         uint32_t f = x.value & fpmask;
-        return (f >= fphalf) ? FP((x.value + fpmax) & ~fpmask, true) : FP(x.value & ~fpmask);
+        return (f >= fphalf) ? FP((x.value + fpmax) & ~fpmask, true) : FP(x.value & ~fpmask, true);
     }
 
     constexpr inline __attribute__((always_inline)) FP round(void) const {
-        uint32_t f = value & ~fpmask;
-        return (f >= fphalf) ? FP((value + fpmax) & ~fpmask, true) : FP(value & ~fpmask);
+        uint32_t f = value & fpmask;
+        return (f >= fphalf) ? FP((value + fpmax) & ~fpmask, true) : FP(value & ~fpmask, true);
     }
 
     static inline __attribute__((always_inline)) FP absMax(const FP x, const FP y) {
