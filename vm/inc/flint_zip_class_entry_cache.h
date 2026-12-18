@@ -6,6 +6,7 @@
 
 #if FLINT_ZIP_CLASS_ENTRY_CACHE_ENABLED
 
+#include <string.h>
 #include "flint_dictionary.h"
 #include "flint_zip_file_reader.h"
 
