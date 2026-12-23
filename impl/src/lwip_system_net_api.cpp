@@ -3,6 +3,9 @@
 #include "lwip/sockets.h"
 #include "lwip/netdb.h"
 #include "lwip/netif.h"
+#if defined(ESP_PLATFORM) && LWIP_IPV6_SCOPES
+#include "esp_netif.h"
+#endif
 #include "flint_system_api.h"
 
 using namespace FlintAPI::Net;
@@ -68,9 +71,29 @@ static void convertToSockAddr(struct sockaddr_in6 *ipv6, FlintAPI::Net::SockAddr
     memcpy(addr->addr, ipv6->sin6_addr.un.u8_addr, 16);
 }
 
+#if defined(ESP_PLATFORM) && LWIP_IPV6_SCOPES
+static uint32_t getDefaultIpv6Scope(void) {
+    esp_netif_t *netif = esp_netif_get_default_netif();
+    esp_ip6_addr_t local;
+    if (esp_netif_get_ip6_linklocal(netif, &local) != ESP_OK)
+        return 0;
+    int index = esp_netif_get_netif_impl_index(netif);
+    return index > 0 ? (uint32_t)index : 0;
+}
+#endif
+
 SockError FlintAPI::Net::connect(int32_t sock, SockAddr *addr) {
     struct sockaddr_in6 ipv6;
     convertToIPV6(addr, &ipv6);
+#if defined(ESP_PLATFORM) && LWIP_IPV6_SCOPES
+    if (ipv6.sin6_scope_id == 0 && IN6_IS_ADDR_LINKLOCAL(&ipv6.sin6_addr)) {
+        struct sockaddr_in6 local;
+        socklen_t len = sizeof(local);
+        if (lwip_getsockname(sock, (struct sockaddr *)&local, &len) == 0 &&
+            local.sin6_family == AF_INET6 && IN6_IS_ADDR_UNSPECIFIED(&local.sin6_addr))
+            ipv6.sin6_scope_id = getDefaultIpv6Scope();
+    }
+#endif
     int32_t ret = lwip_connect(sock, (struct sockaddr *)&ipv6, sizeof(ipv6));
     if (ret == -1) return (errno == EINPROGRESS) ? SOCK_INPROGRESS : SOCK_ERR;
     return SOCK_OK;

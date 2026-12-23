@@ -10,6 +10,7 @@
 
 jvoid NativeFlintSocketImpl_SocketCreate(FNIEnv *env, jobject obj);
 jvoid NativeFlintSocketImpl_SocketConnect(FNIEnv *env, jobject obj, jobject address, jint port);
+jvoid NativeFlintSocketImpl_SocketConnectTimed(FNIEnv *env, jobject obj, jobject address, jint port, jint timeout);
 jvoid NativeFlintSocketImpl_SocketBind(FNIEnv *env, jobject obj, jobject address, jint port);
 jvoid NativeFlintSocketImpl_SocketListen(FNIEnv *env, jobject obj, jint count);
 jvoid NativeFlintSocketImpl_SocketAccept(FNIEnv *env, jobject obj, jobject s);
@@ -22,6 +23,7 @@ jobject NativeFlintSocketImpl_SocketGetOption(FNIEnv *env, jobject obj, jint opt
 inline constexpr NativeMethod flintSocketImplMethods[] = {
     NATIVE_METHOD("socketCreate",    "()V",                        NativeFlintSocketImpl_SocketCreate),
     NATIVE_METHOD("socketConnect",   "(Ljava/net/InetAddress;I)V", NativeFlintSocketImpl_SocketConnect),
+    NATIVE_METHOD("socketConnect",  "(Ljava/net/InetAddress;II)V", NativeFlintSocketImpl_SocketConnectTimed),
     NATIVE_METHOD("socketBind",      "(Ljava/net/InetAddress;I)V", NativeFlintSocketImpl_SocketBind),
     NATIVE_METHOD("socketListen",    "(I)V",                       NativeFlintSocketImpl_SocketListen),
     NATIVE_METHOD("socketAccept",    "(Ljava/net/SocketImpl;)V",   NativeFlintSocketImpl_SocketAccept),
