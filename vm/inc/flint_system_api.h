@@ -11,6 +11,7 @@ class FileReader;
 
 namespace FlintAPI::System {
     void reset(void);
+    uint32_t rand(void);
     void *malloc(uint32_t size);
     void *realloc(void *p, uint32_t size);
     void free(void *p);
