@@ -172,6 +172,44 @@ namespace FlintAPI::Socket {
 
     void close(SockHandle sock);
 };
+
+namespace FlintAPI::TlsSocket {
+    typedef void * TlsHandle;
+
+    enum TlsError {
+        ERR_OK = 0,
+        ERR_NO_MEM = -1,
+        ERR_DNS = -2,
+        ERR_CONNECT = -3,
+        ERR_TLS_INIT = -4,
+        ERR_HANDSHAKE = -5,
+        ERR_CERT_VERIFY = -6,
+        ERR_SEND = -7,
+        ERR_RECV = -8,
+        ERR_TIMEOUT = -9,
+        ERR_CONN_CLOSED = -10,
+        ERR_ABORTED = -11,
+        ERR_INVALID_HOST = -12,
+    };
+
+    struct TlsSessionInfo {
+        char protocol[16];
+        char cipherSuite[64];
+        char subject[256];
+        char issuer[256];
+        int certVersion;
+        char sigAlg[48];
+        char serial[96];
+        int64_t notBeforeMs;
+        int64_t notAfterMs;
+    };
+
+    TlsHandle *open(const char *host, uint16_t port, uint32_t timeout, const char *caPem, uint32_t caPemLen);
+    int32_t read(TlsHandle *socket, uint8_t *buf, uint32_t len);
+    TlsError write(TlsHandle *socket, const uint8_t *buf, uint32_t len);
+    void getSessionInfo(TlsHandle *socket, TlsSessionInfo *info);
+    void close(TlsHandle *socket, bool notifyPeer = true);
+};
 #endif /* FLINT_API_NET_ENABLED */
 
 #endif /* __FLINT_SYSTEM_API_H */
