@@ -6,7 +6,7 @@
 
 #if FLINT_API_NET_ENABLED
 
-using namespace FlintAPI::Net;
+using namespace FlintAPI::Socket;
 
 jstring NativeFlintInetAddressImpl_GetLocalHostName(FNIEnv *env, jobject obj) {
     (void)obj;
@@ -31,14 +31,14 @@ jobjectArray NativeFlintInetAddressImpl_LookupAllHostAddr(FNIEnv *env, jobject o
     memcpy(buff, hostname->getAscii(), len);
     buff[len] = 0;
 
-    AddrInfo res = getAddrInfo(buff, NULL);
+    SockAddrInfo res = getAddrInfo(buff, NULL);
     if (res == 0) {
         env->throwNew(env->findClass("java/net/UnknownHostException"));
         return NULL;
     }
 
     uint32_t count = 0;
-    for (AddrInfo p = res; p != NULL; p = nextAddrInfo(p)) count++;
+    for (SockAddrInfo p = res; p != NULL; p = nextAddrInfo(p)) count++;
 
     jobjectArray array = env->newObjectArray(env->findClass("java/net/InetAddress"), count);
     if (array == NULL) {
@@ -47,7 +47,7 @@ jobjectArray NativeFlintInetAddressImpl_LookupAllHostAddr(FNIEnv *env, jobject o
     }
 
     count = 0;
-    for (AddrInfo p = res; p != NULL; p = nextAddrInfo(p)) {
+    for (SockAddrInfo p = res; p != NULL; p = nextAddrInfo(p)) {
         if (getAddrFamily(p) == NET_INET4) {
             Inet4Address *inetAddr = (Inet4Address *)env->newObject(env->findClass("java/net/Inet4Address"));
             if (inetAddr == NULL) break;

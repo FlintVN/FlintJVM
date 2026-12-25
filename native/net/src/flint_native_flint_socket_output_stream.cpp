@@ -6,13 +6,13 @@
 
 #if FLINT_API_NET_ENABLED
 
-using namespace FlintAPI::Net;
+using namespace FlintAPI::Socket;
 
-extern jint NativeFlintSocketImpl_GetSock(FNIEnv *env, jobject socketObj, jbool throwable);
+extern SockHandle NativeFlintSocketImpl_GetSock(FNIEnv *env, jobject socketObj, jbool throwable);
 
 jvoid NativeFlintSocketOutputStream_SocketWrite(FNIEnv *env, jobject obj, jbyteArray b, jint off, jint len) {
-    int32_t sock = NativeFlintSocketImpl_GetSock(env, obj, true);
-    if (sock == -1) return;
+    SockHandle sock = NativeFlintSocketImpl_GetSock(env, obj, true);
+    if (sock == NULL) return;
 
     if (!CheckArrayIndexSize(env, b, off, len)) return;
 

@@ -13,7 +13,7 @@
 #define NATIVE_SO_LINGER        0x0080
 #define NATIVE_SO_TIMEOUT       0x1006
 
-using namespace FlintAPI::Net;
+using namespace FlintAPI::Socket;
 using namespace FlintAPI::System;
 
 jbool ConvertToSockAddr(InetAddress *inetAddr, jint port, SockAddr *addr) {
@@ -61,10 +61,10 @@ Hook *NativeFlintSocketImpl_GetHook(FNIEnv *env, jobject socketObj, bool throwab
     return (Hook *)fd;
 }
 
-jint NativeFlintSocketImpl_GetSock(FNIEnv *env, jobject socketObj, jbool throwable) {
+SockHandle NativeFlintSocketImpl_GetSock(FNIEnv *env, jobject socketObj, jbool throwable) {
     Hook *hook = NativeFlintSocketImpl_GetHook(env, socketObj, throwable);
-    if (hook == NULL) return -1;
-    return (int32_t)(uintptr_t)hook->getHandle();
+    if (hook == NULL) return NULL;
+    return (SockHandle)hook->getHandle();
 }
 
 static bool IsIPv4MappedAddress(uint8_t *addr) {
@@ -118,15 +118,15 @@ InetAddress *NativeFlintSocketImpl_CreateInetAddress(FNIEnv *env, SockAddr *addr
 }
 
 void NativeFlintSocketImpl_SocketClose(void *handle) {
-    FlintAPI::Net::close((int32_t)(uintptr_t)handle);
+    FlintAPI::Socket::close((SockHandle)handle);
 }
 
 jvoid NativeFlintSocketImpl_SocketCreate(FNIEnv *env, jobject obj) {
     FExec *exec = (FExec *)env;
-    int32_t sock = socket(true);
-    Hook *hook = sock == -1 ? NULL : exec->getFlint()->addShutdownHook(exec, (void *)(uintptr_t)sock, NativeFlintSocketImpl_SocketClose);
+    SockHandle sock = socket(true);
+    Hook *hook = sock == NULL ? NULL : exec->getFlint()->addShutdownHook(exec, (void *)(uintptr_t)sock, NativeFlintSocketImpl_SocketClose);
     if (hook == NULL) {
-        if (sock != -1) FlintAPI::Net::close(sock);
+        if (sock != NULL) FlintAPI::Socket::close(sock);
         env->throwNew(env->findClass("java/io/IOException"), "Create socket error");
         return;
     }
@@ -135,8 +135,8 @@ jvoid NativeFlintSocketImpl_SocketCreate(FNIEnv *env, jobject obj) {
 }
 
 jvoid NativeFlintSocketImpl_SocketConnect(FNIEnv *env, jobject obj, jobject address, jint port) {
-    int32_t sock = NativeFlintSocketImpl_GetSock(env, obj, true);
-    if (sock == -1) return;
+    SockHandle sock = NativeFlintSocketImpl_GetSock(env, obj, true);
+    if (sock == NULL) return;
 
     InetAddress *inetAddr = (InetAddress *)address;
     SockAddr addr;
@@ -160,8 +160,8 @@ jvoid NativeFlintSocketImpl_SocketConnect(FNIEnv *env, jobject obj, jobject addr
 }
 
 jvoid NativeFlintSocketImpl_SocketBind(FNIEnv *env, jobject obj, jobject address, jint port) {
-    int32_t sock = NativeFlintSocketImpl_GetSock(env, obj, true);
-    if (sock == -1) return;
+    SockHandle sock = NativeFlintSocketImpl_GetSock(env, obj, true);
+    if (sock == NULL) return;
 
     InetAddress *inetAddr = (InetAddress *)address;
     SockAddr addr;
@@ -174,23 +174,23 @@ jvoid NativeFlintSocketImpl_SocketBind(FNIEnv *env, jobject obj, jobject address
 }
 
 jvoid NativeFlintSocketImpl_SocketListen(FNIEnv *env, jobject obj, jint count) {
-    int32_t sock = NativeFlintSocketImpl_GetSock(env, obj, true);
-    if (sock == -1) return;
+    SockHandle sock = NativeFlintSocketImpl_GetSock(env, obj, true);
+    if (sock == NULL) return;
 
     if (listen(sock, count) != SOCK_OK)
         env->throwNew(env->findClass("java/io/IOException"), "Listen error");
 }
 
 jvoid NativeFlintSocketImpl_SocketAccept(FNIEnv *env, jobject obj, jobject s) {
-    int32_t listenSock = NativeFlintSocketImpl_GetSock(env, obj, true);
-    if (listenSock == -1) return;
+    SockHandle listenSock = NativeFlintSocketImpl_GetSock(env, obj, true);
+    if (listenSock == NULL) return;
 
     SockAddr addr;
     int32_t timeout = env->getIntField(env->getFieldId(obj, "timeout"));
     uint64_t startTime = getTimeMillis();
 
     while (!env->hasTerminateRequest() && (timeout <= 0 || ((uint64_t)(getTimeMillis() - startTime)) < timeout)) {
-        int32_t client;
+        SockHandle client;
         SockError err = accept(listenSock, &addr, &client);
         if (err == SOCK_ERR) {
             env->throwNew(env->findClass("java/io/IOException"), "Accept error");
@@ -201,7 +201,7 @@ jvoid NativeFlintSocketImpl_SocketAccept(FNIEnv *env, jobject obj, jobject s) {
             Hook *hook = exec->getFlint()->addShutdownHook(exec, (void *)(uintptr_t)client, NativeFlintSocketImpl_SocketClose);
             if (hook == NULL) {
                 env->throwNew(env->findClass("java/io/IOException"), "Accept error");
-                FlintAPI::Net::close(client);
+                FlintAPI::Socket::close(client);
                 return;
             }
             InetAddress *inetAddr = NativeFlintSocketImpl_CreateInetAddress(env, &addr);
@@ -221,8 +221,8 @@ jvoid NativeFlintSocketImpl_SocketAccept(FNIEnv *env, jobject obj, jobject s) {
 }
 
 jint NativeFlintSocketImpl_SocketAvailable(FNIEnv *env, jobject obj) {
-    int32_t sock = NativeFlintSocketImpl_GetSock(env, obj, true);
-    if (sock == -1) return -1;
+    SockHandle sock = NativeFlintSocketImpl_GetSock(env, obj, true);
+    if (sock == NULL) return -1;
     return available(sock);
 }
 
@@ -238,8 +238,8 @@ jvoid NativeFlintSocketImpl_InitProto(FNIEnv *env) {
 }
 
 jvoid NativeFlintSocketImpl_SocketSetOption(FNIEnv *env, jobject obj, jint cmd, jbool on, jobject value) {
-    int32_t sock = NativeFlintSocketImpl_GetSock(env, obj, true);
-    if (sock == -1) return;
+    SockHandle sock = NativeFlintSocketImpl_GetSock(env, obj, true);
+    if (sock == NULL) return;
 
     switch (cmd) {
         case NATIVE_TCP_NODELAY: {
@@ -261,8 +261,8 @@ jvoid NativeFlintSocketImpl_SocketSetOption(FNIEnv *env, jobject obj, jint cmd, 
 }
 
 jobject NativeFlintSocketImpl_SocketGetOption(FNIEnv *env, jobject obj, jint opt) {
-    int32_t sock = NativeFlintSocketImpl_GetSock(env, obj, true);
-    if (sock == -1) return NULL;
+    SockHandle sock = NativeFlintSocketImpl_GetSock(env, obj, true);
+    if (sock == NULL) return NULL;
 
     switch (opt) {
         case NATIVE_SO_TIMEOUT: {
