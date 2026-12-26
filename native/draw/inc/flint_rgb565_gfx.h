@@ -32,6 +32,7 @@ public:
     void drawImage(Image *img, int32_t x, int32_t y, uint16_t w, uint16_t h);
     void drawRgb(uint32_t *rgb, int32_t scanlength, int32_t x, int32_t y, int32_t w, int32_t h, bool processAlpha);
     void drawRegion(Image *img, int32_t sx, int32_t sy, int32_t sw, int32_t sh, uint8_t transform, int32_t x, int32_t y);
+    void drawChar(uint32_t unicode, Font *font, uint32_t color, int32_t x, int32_t y);
     void drawLatin1(uint8_t *str, uint32_t len, Font *font, uint32_t color, int32_t x, int32_t y);
     void drawUTF16(uint8_t *str, uint32_t len, Font *font, uint32_t color, int32_t x, int32_t y);
 private:

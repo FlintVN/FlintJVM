@@ -504,8 +504,7 @@ bool Flint::isAssignableFrom(FExec *ctx, JClass *fromType, JClass *toType) {
     }
 }
 
-FExec *Flint::newExecution(FExec *ctx, JThread *owner) {
-    uint32_t stackSize = DEFAULT_STACK_SIZE;
+FExec *Flint::newExecution(FExec *ctx, JThread *owner, uint32_t stackSize) {
     if (owner != NULL && owner->getStackSize() >= 64)
         stackSize = owner->getStackSize();
 
@@ -1182,10 +1181,10 @@ exit:
     return ret;
 }
 
-bool Flint::start(MethodInfo *method, uint32_t argc, ...) {
+bool Flint::start(MethodInfo *method, uint32_t stackSize, uint32_t argc, ...) {
     if (method == NULL) return false;
 
-    FExec *exec = newExecution(NULL);
+    FExec *exec = newExecution(NULL, NULL, stackSize);
     if (exec == NULL) return false;
 
     va_list args;

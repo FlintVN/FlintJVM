@@ -880,18 +880,133 @@ void Rgb565Gfx::fillRoundRect(uint32_t color, int32_t x, int32_t y, int32_t w, i
     if (r4 > 0) fillQuarterCircle4(this, color, x, y + h - r4, r4);
 }
 
+static inline __attribute__((always_inline)) void blendAlpha4(uint16_t *dst, uint16_t srcPx, uint32_t a) {
+    if (a == 0x0F)
+        *dst = srcPx;
+    else if (a != 0) {
+        a = ((a * 0x11) + 4) >> 3;
+        uint32_t fg = __builtin_bswap16(srcPx);
+        fg = (fg | (fg << 16)) & 0x07E0F81F;
+        BLEND(dst, a, fg);
+    }
+}
+
+static inline void blitAlphaRowFwd(uint16_t *dst, const uint16_t *src, const uint8_t *alpha, uint32_t startIdx, uint32_t count) {
+    if (count == 0) return;
+
+    if (startIdx & 1) {
+        blendAlpha4(dst++, *src++, alpha[startIdx >> 1] >> 4);
+        startIdx++;
+        count--;
+    }
+
+    const uint8_t *ap = &alpha[startIdx >> 1];
+
+    while (((uintptr_t)ap & 3) && count >= 2) {
+        uint8_t ab = *ap++;
+        if (ab == 0xFF) {
+            dst[0] = src[0];
+            dst[1] = src[1];
+        }
+        else if (ab != 0x00) {
+            blendAlpha4(&dst[0], src[0], ab & 0x0F);
+            blendAlpha4(&dst[1], src[1], ab >> 4);
+        }
+        dst += 2;
+        src += 2;
+        count -= 2;
+    }
+
+    while (count >= 8) {
+        uint32_t aw = *(const uint32_t *)ap;
+        if (aw == 0) {
+            dst += 8;
+            src += 8;
+        }
+        else if (aw == 0xFFFFFFFFu) {
+            memcpy(dst, src, 16);
+            dst += 8;
+            src += 8;
+        }
+        else {
+            for (int k = 0; k < 4; k++) {
+                uint8_t ab = ap[k];
+                if (ab == 0xFF) {
+                    dst[0] = src[0];
+                    dst[1] = src[1];
+                }
+                else if (ab != 0x00) {
+                    blendAlpha4(&dst[0], src[0], ab & 0x0F);
+                    blendAlpha4(&dst[1], src[1], ab >> 4);
+                }
+                dst += 2;
+                src += 2;
+            }
+        }
+        ap += 4;
+        count -= 8;
+    }
+
+    while (count >= 2) {
+        uint8_t ab = *ap++;
+        if (ab == 0xFF) {
+            dst[0] = src[0];
+            dst[1] = src[1];
+        }
+        else if (ab != 0x00) {
+            blendAlpha4(&dst[0], src[0], ab & 0x0F);
+            blendAlpha4(&dst[1], src[1], ab >> 4);
+        }
+        dst += 2;
+        src += 2;
+        count -= 2;
+    }
+
+    if (count & 1)
+        blendAlpha4(dst, *src, *ap & 0x0F);
+}
+
+static inline void blitAlphaRowRev(uint16_t *dst, const uint16_t *src, const uint8_t *alpha, uint32_t startIdx, uint32_t count) {
+    if (count == 0) return;
+
+    if ((startIdx & 1) == 0) {
+        blendAlpha4(dst++, *src--, alpha[startIdx >> 1] & 0x0F);
+        count--;
+        if (count == 0) return;
+        startIdx--;
+    }
+
+    uint32_t byteIdx = startIdx >> 1;
+    while (count >= 2) {
+        uint8_t ab = alpha[byteIdx--];
+        if (ab == 0xFF) {
+            dst[0] = src[0];
+            dst[1] = src[-1];
+        }
+        else if (ab != 0x00) {
+            blendAlpha4(&dst[0], src[0], ab >> 4);
+            blendAlpha4(&dst[1], src[-1], ab & 0x0F);
+        }
+        dst += 2;
+        src -= 2;
+        count -= 2;
+    }
+
+    if (count & 1)
+        blendAlpha4(dst, *src, alpha[byteIdx] >> 4);
+}
+
 static void drawImageRGB565(Rgb565Gfx *g, Image *img, int32_t x, int32_t y) {
     int32_t cx1 = GFX_MAX(GFX_MAX(x, (int32_t)g->clipX1), 0);
     int32_t cy1 = GFX_MAX(GFX_MAX(y, (int32_t)g->clipY1), 0);
     int32_t cx2 = GFX_MIN(GFX_MIN(x + (int32_t)img->width,  (int32_t)g->clipX2 + 1), (int32_t)g->width);
     int32_t cy2 = GFX_MIN(GFX_MIN(y + (int32_t)img->height, (int32_t)g->clipY2 + 1), (int32_t)g->height);
     if (cx1 >= cx2 || cy1 >= cy2) return;
-    int32_t w = cx2 - cx1;
-    for (int32_t dy = cy1; dy < cy2; dy++) {
-        uint16_t *src = &((uint16_t *)img->data)[(dy - y) * (int32_t)img->width + (cx1 - x)];
-        uint16_t *des = &((uint16_t *)g->data)[dy * (int32_t)g->width + cx1];
-        memcpy(des, src, (size_t)w * 2);
-    }
+    size_t rowBytes = (size_t)(cx2 - cx1) * 2;
+    uint16_t *src = &((uint16_t *)img->data)[(cy1 - y) * (int32_t)img->width + (cx1 - x)];
+    uint16_t *des = &((uint16_t *)g->data)[cy1 * (int32_t)g->width + cx1];
+    for (int32_t dy = cy1; dy < cy2; dy++, src += img->width, des += g->width)
+        memcpy(des, src, rowBytes);
 }
 
 static void drawImageARGB565(Rgb565Gfx *g, Image *img, int32_t x, int32_t y) {
@@ -901,25 +1016,12 @@ static void drawImageARGB565(Rgb565Gfx *g, Image *img, int32_t x, int32_t y) {
     int32_t cx2 = GFX_MIN(GFX_MIN(x + (int32_t)img->width,  (int32_t)g->clipX2 + 1), (int32_t)g->width);
     int32_t cy2 = GFX_MIN(GFX_MIN(y + (int32_t)img->height, (int32_t)g->clipY2 + 1), (int32_t)g->height);
     if (cx1 >= cx2 || cy1 >= cy2) return;
-    for (int32_t dy = cy1; dy < cy2; dy++) {
-        int32_t sy = dy - y;
-        uint16_t *src = &((uint16_t *)img->data)[sy * (int32_t)img->width];
-        uint16_t *des = &((uint16_t *)g->data)[dy * (int32_t)g->width];
-        for (int32_t dx = cx1; dx < cx2; dx++) {
-            int32_t sx = dx - x;
-            uint32_t aIdx = (uint32_t)sy * img->width + sx;
-            uint8_t a = (aIdx & 1) ? (alpha[aIdx >> 1] >> 4) : (alpha[aIdx >> 1] & 0x0F);
-            if (a == 0x0F) {
-                des[dx] = src[sx];
-                continue;
-            }
-            if (a == 0) continue;
-            a = ((a * 0x11) + 4) >> 3;
-            uint32_t fg = __builtin_bswap16(src[sx]);
-            fg = (fg | (fg << 16)) & 0x07E0F81F;
-            BLEND(&des[dx], a, fg);
-        }
-    }
+    uint32_t count = (uint32_t)(cx2 - cx1);
+    uint32_t idx = (uint32_t)(cy1 - y) * img->width + (uint32_t)(cx1 - x);
+    const uint16_t *srcBase = (const uint16_t *)img->data;
+    uint16_t *des = &((uint16_t *)g->data)[cy1 * (int32_t)g->width + cx1];
+    for (int32_t dy = cy1; dy < cy2; dy++, idx += img->width, des += g->width)
+        blitAlphaRowFwd(des, &srcBase[idx], alpha, idx, count);
 }
 
 void Rgb565Gfx::drawImage(Image *img, int32_t x, int32_t y) {
@@ -931,45 +1033,70 @@ void Rgb565Gfx::drawImage(Image *img, int32_t x, int32_t y) {
 
 static void drawImageRGB565(Rgb565Gfx *g, Image *img, int32_t x, int32_t y, uint16_t w, uint16_t h) {
     if (w == img->width && h == img->height) return drawImageRGB565(g, img, x, y);
-    if (w == 0 || h == 0) return;
+    if (w == 0 || h == 0 || img->width == 0 || img->height == 0) return;
     int32_t imgx = GFX_MAX(g->clipX1, x) - x;
     int32_t imgy = GFX_MAX(g->clipY1, y) - y;
     int32_t imgw = GFX_MIN(g->clipX2 + 1, x + w) - x;
     int32_t imgh = GFX_MIN(g->clipY2 + 1, y + h) - y;
-    if (imgx >= imgw) return;
-    for (; imgy < imgh; imgy++) {
-        uint16_t *src = &((uint16_t *)img->data)[(imgy * img->height / h) * img->width];
-        uint16_t *des = &((uint16_t *)g->data)[(imgy + y) * g->width + x];
-        for (int32_t i = imgx; i < imgw; i++) des[i] = src[i * img->width / w];
+    if (imgx >= imgw || imgy >= imgh) return;
+
+    uint32_t stepX = ((uint32_t)img->width << 16) / w;
+    uint32_t stepY = ((uint32_t)img->height << 16) / h;
+    uint32_t u0 = (uint32_t)imgx * stepX;
+    uint32_t v = (uint32_t)imgy * stepY;
+    uint32_t count = (uint32_t)(imgw - imgx);
+    size_t rowBytes = (size_t)count * 2;
+    uint16_t *srcBase = (uint16_t *)img->data;
+    uint16_t *des = &((uint16_t *)g->data)[(imgy + y) * g->width + x + imgx];
+    int32_t prevSrcY = -1;
+    uint16_t *prevDes = NULL;
+
+    for (; imgy < imgh; imgy++, v += stepY, des += g->width) {
+        int32_t srcY = (int32_t)(v >> 16);
+        if (srcY == prevSrcY) {
+            memcpy(des, prevDes, rowBytes);
+            continue;
+        }
+        const uint16_t *src = &srcBase[(uint32_t)srcY * img->width];
+        uint32_t u = u0;
+        uint16_t *d = des;
+        uint16_t *dEnd = des + count;
+        for (; d < dEnd; d++, u += stepX)
+            *d = src[u >> 16];
+        prevSrcY = srcY;
+        prevDes = des;
     }
 }
 
 static void drawImageARGB565(Rgb565Gfx *g, Image *img, int32_t x, int32_t y, uint16_t w, uint16_t h) {
     if (w == img->width && h == img->height) return drawImageARGB565(g, img, x, y);
-    if (w == 0 || h == 0) return;
-    uint8_t *alpha = &((uint8_t *)img->data)[img->width * img->height * 2];
+    if (w == 0 || h == 0 || img->width == 0 || img->height == 0) return;
+    uint8_t *alpha = &((uint8_t *)img->data)[(uint32_t)img->width * img->height * 2];
     int32_t imgx = GFX_MAX(g->clipX1, x) - x;
     int32_t imgy = GFX_MAX(g->clipY1, y) - y;
     int32_t imgw = GFX_MIN(g->clipX2 + 1, x + w) - x;
     int32_t imgh = GFX_MIN(g->clipY2 + 1, y + h) - y;
-    if (imgx >= imgw) return;
-    for (; imgy < imgh; imgy++) {
-        uint32_t tmp = (imgy * img->height / h) * img->width;
-        uint16_t *src = &((uint16_t *)img->data)[tmp];
-        uint16_t *des = &((uint16_t *)g->data)[(imgy + y) * g->width + x];
-        for (int32_t i = imgx; i < imgw; i++) {
-            uint32_t srcIdx = i * img->width / w;
-            uint32_t aIdx = tmp + srcIdx;
-            uint8_t a = (aIdx & 1) ? (alpha[aIdx >> 1] >> 4) : (alpha[aIdx >> 1] & 0x0F);
-            if (a == 0x0F) {
-                des[i] = src[srcIdx];
-                continue;
-            }
-            if (a == 0) continue;
-            a = ((a * 0x11) + 4) >> 3;
-            uint32_t fg = __builtin_bswap16(src[srcIdx]);
-            fg = (fg | (fg << 16)) & 0x07E0F81F;
-            BLEND(&des[i], a, fg);
+    if (imgx >= imgw || imgy >= imgh) return;
+
+    uint32_t stepX = ((uint32_t)img->width << 16) / w;
+    uint32_t stepY = ((uint32_t)img->height << 16) / h;
+    uint32_t u0 = (uint32_t)imgx * stepX;
+    uint32_t v = (uint32_t)imgy * stepY;
+    uint32_t count = (uint32_t)(imgw - imgx);
+    const uint16_t *srcBase = (const uint16_t *)img->data;
+    uint16_t *des = &((uint16_t *)g->data)[(imgy + y) * g->width + x + imgx];
+
+    for (; imgy < imgh; imgy++, v += stepY, des += g->width) {
+        uint32_t rowOff = (v >> 16) * img->width;
+        const uint16_t *src = &srcBase[rowOff];
+        uint32_t u = u0;
+        uint16_t *d = des;
+        uint16_t *dEnd = des + count;
+        for (; d < dEnd; d++, u += stepX) {
+            uint32_t srcIdx = u >> 16;
+            uint32_t aIdx = rowOff + srcIdx;
+            uint32_t a = (aIdx & 1) ? (alpha[aIdx >> 1] >> 4) : (alpha[aIdx >> 1] & 0x0F);
+            blendAlpha4(d, src[srcIdx], a);
         }
     }
 }
@@ -1046,28 +1173,43 @@ void Rgb565Gfx::drawRegion(Image *img, int32_t sx, int32_t sy, int32_t sw, int32
 
     const uint16_t *src = (const uint16_t *)img->data;
     const uint8_t *alpha = img->hasAlpha ? (const uint8_t *)&src[(uint32_t)img->width * img->height] : NULL;
-    uint16_t *fb = (uint16_t *)data;
-    for (int32_t py = cy1; py < cy2; py++) {
-        int32_t idx = base + (cx1 - x) * du + (py - y) * dv;
-        uint16_t *d = &fb[py * width + cx1];
-        uint16_t *end = &fb[py * width + cx2];
-        if (alpha == NULL) {
-            if (du == 1)
-                memcpy(d, &src[idx], (size_t)(end - d) * 2);
-            else for (; d < end; d++, idx += du)
-                *d = src[idx];
+    uint16_t *rowDst = &((uint16_t *)data)[cy1 * width + cx1];
+    int32_t rowIdx = base + (cx1 - x) * du + (cy1 - y) * dv;
+    uint32_t count = (uint32_t)(cx2 - cx1);
+
+    if (alpha == NULL) {
+        if (du == 1) {
+            size_t rowBytes = (size_t)count * 2;
+            for (int32_t py = cy1; py < cy2; py++, rowIdx += dv, rowDst += width)
+                memcpy(rowDst, &src[rowIdx], rowBytes);
         }
-        else for (; d < end; d++, idx += du) {
-            uint32_t a = (idx & 1) ? (alpha[idx >> 1] >> 4) : (alpha[idx >> 1] & 0x0F);
-            if (a == 0x0F) {
-                *d = src[idx];
-                continue;
+        else {
+            for (int32_t py = cy1; py < cy2; py++, rowIdx += dv, rowDst += width) {
+                int32_t idx = rowIdx;
+                uint16_t *d = rowDst;
+                uint16_t *end = rowDst + count;
+                for (; d < end; d++, idx += du)
+                    *d = src[idx];
             }
-            if (a == 0) continue;
-            a = ((a * 0x11) + 4) >> 3;
-            uint32_t fg = __builtin_bswap16(src[idx]);
-            fg = (fg | (fg << 16)) & 0x07E0F81F;
-            BLEND(d, a, fg);
+        }
+    }
+    else if (du == 1) {
+        for (int32_t py = cy1; py < cy2; py++, rowIdx += dv, rowDst += width)
+            blitAlphaRowFwd(rowDst, &src[rowIdx], alpha, (uint32_t)rowIdx, count);
+    }
+    else if (du == -1) {
+        for (int32_t py = cy1; py < cy2; py++, rowIdx += dv, rowDst += width)
+            blitAlphaRowRev(rowDst, &src[rowIdx], alpha, (uint32_t)rowIdx, count);
+    }
+    else {
+        for (int32_t py = cy1; py < cy2; py++, rowIdx += dv, rowDst += width) {
+            int32_t idx = rowIdx;
+            uint16_t *d = rowDst;
+            uint16_t *end = rowDst + count;
+            for (; d < end; d++, idx += du) {
+                uint32_t a = (idx & 1) ? (alpha[idx >> 1] >> 4) : (alpha[idx >> 1] & 0x0F);
+                blendAlpha4(d, src[idx], a);
+            }
         }
     }
 }
@@ -1103,9 +1245,17 @@ static void drawChar(Rgb565GfxHelper *g, const CharInfo *c, uint32_t color, int3
     }
 }
 
+void Rgb565Gfx::drawChar(uint32_t unicode, Font *font, uint32_t color, int32_t x, int32_t y) {
+    if (x > clipX2 || y > clipY2) return;
+
+    const CharInfo *c = font->getChar(unicode);
+    if (c != NULL)
+        ::drawChar((Rgb565GfxHelper *)this, c, color, x, y);
+    else
+        fillRect(color, x, y, font->getStdWidth(), font->getStdHeight());
+}
+
 void Rgb565Gfx::drawLatin1(uint8_t *str, uint32_t len, Font *font, uint32_t color, int32_t x, int32_t y) {
-    uint8_t stdWidth = font->getStdWidth();
-    uint8_t stdHeight = font->getStdHeight();
     uint8_t space = font->getSpaceWidth();
     space = GFX_MAX(space / 4, 1);
 
@@ -1113,19 +1263,18 @@ void Rgb565Gfx::drawLatin1(uint8_t *str, uint32_t len, Font *font, uint32_t colo
         if (x > clipX2) return;
         const CharInfo *c = font->getChar(*str++);
         if (c != NULL) {
-            drawChar((Rgb565GfxHelper *)this, c, color, x, y);
+            ::drawChar((Rgb565GfxHelper *)this, c, color, x, y);
             x += c->getWidth() + space;
         }
         else {
-            fillRect(color, x, y, stdWidth, stdHeight);
+            uint8_t stdWidth = font->getStdWidth();
+            fillRect(color, x, y, stdWidth, font->getStdHeight());
             x += stdWidth + space;
         }
     }
 }
 
 void Rgb565Gfx::drawUTF16(uint8_t *str, uint32_t len, Font *font, uint32_t color, int32_t x, int32_t y) {
-    uint8_t stdWidth = font->getStdWidth();
-    uint8_t stdHeight = font->getStdHeight();
     uint8_t space = font->getSpaceWidth();
     space = GFX_MAX(space / 4, 1);
 
@@ -1134,11 +1283,12 @@ void Rgb565Gfx::drawUTF16(uint8_t *str, uint32_t len, Font *font, uint32_t color
         uint16_t unicode = str[0] | (str[1] << 8);
         const CharInfo *c = font->getChar(unicode);
         if (c != NULL) {
-            drawChar((Rgb565GfxHelper *)this, c, color, x, y);
+            ::drawChar((Rgb565GfxHelper *)this, c, color, x, y);
             x += c->getWidth() + space;
         }
         else {
-            fillRect(color, x, y, stdWidth, stdHeight);
+            uint8_t stdWidth = font->getStdWidth();
+            fillRect(color, x, y, stdWidth, font->getStdHeight());
             x += stdWidth + space;
         }
         str += 2;

@@ -11,6 +11,7 @@ class FileReader;
 
 namespace FlintAPI::System {
     void reset(void);
+    uint32_t rand(void);
     void *malloc(uint32_t size);
     void *realloc(void *p, uint32_t size);
     void free(void *p);
@@ -110,8 +111,9 @@ namespace FlintAPI::Thread {
 };
 
 #ifdef FLINT_API_NET_ENABLED
-namespace FlintAPI::Net {
-    typedef void * AddrInfo;
+namespace FlintAPI::Socket {
+    typedef void * SockHandle;
+    typedef void * SockAddrInfo;
 
     typedef enum {
         NET_UNSPEC = 0,
@@ -146,29 +148,29 @@ namespace FlintAPI::Net {
 
     const char *getLocalHostName(void);
 
-    AddrInfo getAddrInfo(const char *hostname, const char *servname);
-    AddrInfo nextAddrInfo(AddrInfo addrInfo);
-    AddrFamily getAddrFamily(AddrInfo addrInfo);
-    uint32_t getIPv4Addr(AddrInfo addrInfo);
-    void getIPv6Addr(AddrInfo addrInfo, uint8_t *ip6, uint32_t *scopeId);
-    void freeAddrInfo(AddrInfo addrInfo);
+    SockAddrInfo getAddrInfo(const char *hostname, const char *servname);
+    SockAddrInfo nextAddrInfo(SockAddrInfo addrInfo);
+    AddrFamily getAddrFamily(SockAddrInfo addrInfo);
+    uint32_t getIPv4Addr(SockAddrInfo addrInfo);
+    void getIPv6Addr(SockAddrInfo addrInfo, uint8_t *ip6, uint32_t *scopeId);
+    void freeAddrInfo(SockAddrInfo addrInfo);
 
-    int32_t socket(bool stream);
-    SockError connect(int32_t sock, SockAddr *addr);
-    SockError isConnected(int32_t sock, bool *connected);
-    SockError bind(int32_t sock, SockAddr *addr);
-    SockError listen(int32_t sock, int32_t count);
-    SockError accept(int32_t server, SockAddr *addr, int32_t *client);
-    SockError send(int32_t sock, uint8_t *data, uint32_t len, int32_t *sent);
-    SockError sendTo(int32_t sock, SockAddr *addr, uint8_t *data, uint32_t len, int32_t *sent);
-    SockError recv(int32_t sock, uint8_t *buf, uint32_t len, int32_t *read);
-    SockError recvFrom(int32_t sock, SockAddr *addr, uint8_t *buf, uint32_t len, int32_t *read);
-    int32_t available(int32_t sock);
+    SockHandle socket(bool stream);
+    SockError connect(SockHandle sock, SockAddr *addr);
+    SockError isConnected(SockHandle sock, bool *connected);
+    SockError bind(SockHandle sock, SockAddr *addr);
+    SockError listen(SockHandle sock, int32_t count);
+    SockError accept(SockHandle server, SockAddr *addr, SockHandle *client);
+    SockError send(SockHandle sock, uint8_t *data, uint32_t len, int32_t *sent);
+    SockError sendTo(SockHandle sock, SockAddr *addr, uint8_t *data, uint32_t len, int32_t *sent);
+    SockError recv(SockHandle sock, uint8_t *buf, uint32_t len, int32_t *read);
+    SockError recvFrom(SockHandle sock, SockAddr *addr, uint8_t *buf, uint32_t len, int32_t *read);
+    int32_t available(SockHandle sock);
 
-    SockError getSockOpt(int32_t sock, SockOpt opt, bool *on, void *value);
-    SockError setSockOpt(int32_t sock, SockOpt opt, bool on, void *value);
+    SockError getSockOpt(SockHandle sock, SockOpt opt, bool *on, void *value);
+    SockError setSockOpt(SockHandle sock, SockOpt opt, bool on, void *value);
 
-    void close(int32_t sock);
+    void close(SockHandle sock);
 };
 #endif /* FLINT_API_NET_ENABLED */
 

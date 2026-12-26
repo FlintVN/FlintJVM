@@ -34,6 +34,7 @@
 #include "flint_native_flint_datagram_socket_impl.h"
 #endif /* FLINT_API_NET_ENABLED */
 
+#include "flint_native_font.h"
 #include "flint_native_graphics.h"
 #include "flint_native_rgb565_image.h"
 #include "flint_native_image_decoder.h"
@@ -71,6 +72,7 @@ static constexpr NativeClass BASE_NATIVE_CLASS_LIST[] = {
     NATIVE_CLASS("flint/net/FlintDatagramSocketImpl",    flintDatagramSocketImplMethods),
 #endif /* FLINT_API_NET_ENABLED */
 
+    NATIVE_CLASS("flint/drawing/Font",                   fontMethods),
     NATIVE_CLASS("flint/drawing/Graphics",               graphicsMethods),
     NATIVE_CLASS("flint/drawing/Rgb565Image",            rgb565ImageMethods),
     NATIVE_CLASS("flint/drawing/ImageDecoder",           imageDecoderMethods),

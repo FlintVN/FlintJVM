@@ -104,6 +104,12 @@ public:
 
     ConstNameAndType *getConstNameAndType(FExec *ctx, uint16_t poolIndex);
     ConstField *getConstField(FExec *ctx, uint16_t poolIndex);
+
+    inline __attribute__((always_inline)) ConstField *getResolvedConstField(uint16_t poolIndex) const {
+        const ConstPool *constPool = &poolTable[poolIndex - 1];
+        return (constPool->tag & 0x80) ? NULL : (ConstField *)constPool->value;
+    }
+
     ConstMethod *getConstMethod(FExec *ctx, uint16_t poolIndex);
     ConstInterfaceMethod *getConstInterfaceMethod(FExec *ctx, uint16_t poolIndex);
 
@@ -144,7 +150,10 @@ public:
     uint16_t hasStaticObjField(void) const;
     FieldValue *getStaticField(FExec *ctx, ConstField *field) const;
     FieldValue *getStaticField(FExec *ctx, const char *name) const;
-    FieldValue *getStaticFieldByIndex(uint32_t index) const;
+
+    inline __attribute__((always_inline)) FieldValue *getStaticFieldByIndex(uint32_t index) const {
+        return staticFields->getFieldByIndex(index);
+    }
 
     inline __attribute__((always_inline)) StaticInitStatus getStaticInitStatus(void) const {
         if (loaderFlags & FLAG_STATIC_INIT)

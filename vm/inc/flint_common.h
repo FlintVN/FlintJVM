@@ -10,6 +10,9 @@
 
 #define LENGTH(_array)              (sizeof(_array) / sizeof(_array[0]))
 
+#define KILO_BYTE(_value)           ((_value) * 1024)
+#define MEGA_BYTE(_value)           ((_value) * KILO_BYTE(1024))
+
 constexpr uint32_t Hash(const char *txt, uint16_t length = 0xFFFF, uint32_t initValue = 0) {
     uint16_t index = 0;
     uint32_t h = initValue;

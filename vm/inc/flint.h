@@ -105,7 +105,7 @@ public:
     bool isInstanceof(FExec *ctx, JObject *obj, JClass *type);
     bool isAssignableFrom(FExec *ctx, JClass *fromType, JClass *toType);
 
-    FExec *newExecution(FExec *ctx, JThread *owner = NULL);
+    FExec *newExecution(FExec *ctx, JThread *owner = NULL, uint32_t stackSize = DEFAULT_STACK_SIZE);
     void freeExecution(FExec *exec);
 
     JObject *newObject(FExec *ctx, JClass *type);
@@ -121,7 +121,7 @@ public:
     bool isObject(void *p);
     void gc(void);
 
-    bool start(MethodInfo *method, uint32_t argc = 0, ...);
+    bool start(MethodInfo *method, uint32_t stackSize = DEFAULT_STACK_SIZE, uint32_t argc = 0, ...);
     bool startToMain(JStringArray *args = NULL);
 
     bool isRunning(void);

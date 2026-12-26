@@ -14,13 +14,13 @@
 #define NATIVE_SO_LINGER        0x0080
 #define NATIVE_SO_TIMEOUT       0x1006
 
-using namespace FlintAPI::Net;
+using namespace FlintAPI::Socket;
 using namespace FlintAPI::System;
 
 extern void NativeFlintSocketImpl_SocketClose(void *handle);
 extern jbool ConvertToSockAddr(InetAddress *inetAddr, jint port, SockAddr *addr);
 extern Hook *NativeFlintSocketImpl_GetHook(FNIEnv *env, jobject socketObj, bool throwable);
-extern jint NativeFlintSocketImpl_GetSock(FNIEnv *env, jobject socketObj, jbool throwable);
+extern SockHandle NativeFlintSocketImpl_GetSock(FNIEnv *env, jobject socketObj, jbool throwable);
 extern InetAddress *NativeFlintSocketImpl_CreateInetAddress(FNIEnv *env, SockAddr *addr);
 
 class DatagramPacket : public JObject {
@@ -37,8 +37,8 @@ public:
 };
 
 jvoid NativeFlintDatagramSocketImpl_Bind(FNIEnv *env, jobject obj, jint lport, jobject laddr) {
-    int32_t sock = NativeFlintSocketImpl_GetSock(env, obj, true);
-    if (sock == -1) return;
+    SockHandle sock = NativeFlintSocketImpl_GetSock(env, obj, true);
+    if (sock == NULL) return;
 
     InetAddress *inetAddr = (InetAddress *)laddr;
     SockAddr addr;
@@ -53,8 +53,8 @@ jvoid NativeFlintDatagramSocketImpl_Bind(FNIEnv *env, jobject obj, jint lport, j
 }
 
 jvoid NativeFlintDatagramSocketImpl_Send(FNIEnv *env, jobject obj, jobject p) {
-    int32_t sock = NativeFlintSocketImpl_GetSock(env, obj, true);
-    if (sock == -1) return;
+    SockHandle sock = NativeFlintSocketImpl_GetSock(env, obj, true);
+    if (sock == NULL) return;
 
     if (p == NULL) {
         env->throwNew(env->findClass("java/lang/NullPointerException"));
@@ -103,8 +103,8 @@ jint NativeFlintDatagramSocketImpl_Peek(FNIEnv *env, jobject obj, jobject i) {
 }
 
 jvoid NativeFlintDatagramSocketImpl_Receive(FNIEnv *env, jobject obj, jobject p) {
-    int32_t sock = NativeFlintSocketImpl_GetSock(env, obj, true);
-    if (sock == -1) return;
+    SockHandle sock = NativeFlintSocketImpl_GetSock(env, obj, true);
+    if (sock == NULL) return;
 
     if (p == NULL) {
         env->throwNew(env->findClass("java/lang/NullPointerException"));
@@ -146,16 +146,16 @@ jvoid NativeFlintDatagramSocketImpl_Receive(FNIEnv *env, jobject obj, jobject p)
 }
 
 jvoid NativeFlintDatagramSocketImpl_SetTTL(FNIEnv *env, jobject obj, jbyte ttl) {
-    int32_t sock = NativeFlintSocketImpl_GetSock(env, obj, true);
-    if (sock == -1) return;
+    SockHandle sock = NativeFlintSocketImpl_GetSock(env, obj, true);
+    if (sock == NULL) return;
     int32_t tmp = ttl;
     if (setSockOpt(sock, SOCK_UNICAST_HOPS, true, &tmp) != SOCK_OK)
         env->throwNew(env->findClass("java/io/IOException"), "Set TTL error");
 }
 
 jbyte NativeFlintDatagramSocketImpl_GetTTL(FNIEnv *env, jobject obj) {
-    int32_t sock = NativeFlintSocketImpl_GetSock(env, obj, true);
-    if (sock == -1) return 0;
+    SockHandle sock = NativeFlintSocketImpl_GetSock(env, obj, true);
+    if (sock == NULL) return 0;
 
     int32_t hopLimit;
     if (getSockOpt(sock, SOCK_UNICAST_HOPS, NULL, &hopLimit) != SOCK_OK)
@@ -164,8 +164,8 @@ jbyte NativeFlintDatagramSocketImpl_GetTTL(FNIEnv *env, jobject obj) {
 }
 
 jvoid NativeFlintDatagramSocketImpl_Join(FNIEnv *env, jobject obj, jobject inetaddr) {
-    int32_t sock = NativeFlintSocketImpl_GetSock(env, obj, true);
-    if (sock == -1) return;
+    SockHandle sock = NativeFlintSocketImpl_GetSock(env, obj, true);
+    if (sock == NULL) return;
 
     InetAddress *inetObj = (InetAddress *)inetaddr;
     SockAddr addr;
@@ -178,8 +178,8 @@ jvoid NativeFlintDatagramSocketImpl_Join(FNIEnv *env, jobject obj, jobject ineta
 }
 
 jvoid NativeFlintDatagramSocketImpl_Leave(FNIEnv *env, jobject obj, jobject inetaddr) {
-    int32_t sock = NativeFlintSocketImpl_GetSock(env, obj, true);
-    if (sock == -1) return;
+    SockHandle sock = NativeFlintSocketImpl_GetSock(env, obj, true);
+    if (sock == NULL) return;
 
     InetAddress *inetObj = (InetAddress *)inetaddr;
     SockAddr addr;
@@ -193,10 +193,10 @@ jvoid NativeFlintDatagramSocketImpl_Leave(FNIEnv *env, jobject obj, jobject inet
 
 jvoid NativeFlintDatagramSocketImpl_DatagramSocketCreate(FNIEnv *env, jobject obj) {
     FExec *exec = (FExec *)env;
-    int32_t sock = socket(false);
-    Hook *hook = sock == -1 ? NULL : exec->getFlint()->addShutdownHook(exec, (void *)(uintptr_t)sock, NativeFlintSocketImpl_SocketClose);
+    SockHandle sock = socket(false);
+    Hook *hook = sock == NULL ? NULL : exec->getFlint()->addShutdownHook(exec, (void *)(uintptr_t)sock, NativeFlintSocketImpl_SocketClose);
     if (hook == NULL) {
-        if (sock != -1) FlintAPI::Net::close(sock);
+        if (sock != NULL) FlintAPI::Socket::close(sock);
         env->throwNew(env->findClass("java/io/IOException"), "Create DatagramSocket error");
         return;
     }
@@ -212,8 +212,8 @@ jvoid NativeFlintDatagramSocketImpl_DatagramSocketClose(FNIEnv *env, jobject obj
 }
 
 jvoid NativeFlintDatagramSocketImpl_SocketSetOption(FNIEnv *env, jobject obj, jint opt, jobject val) {
-    int32_t sock = NativeFlintSocketImpl_GetSock(env, obj, true);
-    if (sock == -1) return;
+    SockHandle sock = NativeFlintSocketImpl_GetSock(env, obj, true);
+    if (sock == NULL) return;
 
     switch (opt) {
         case NATIVE_SO_REUSEADDR: {
@@ -233,8 +233,8 @@ jvoid NativeFlintDatagramSocketImpl_SocketSetOption(FNIEnv *env, jobject obj, ji
 }
 
 jobject NativeFlintDatagramSocketImpl_SocketGetOption(FNIEnv *env, jobject obj, jint opt) {
-    int32_t sock = NativeFlintSocketImpl_GetSock(env, obj, true);
-    if (sock == -1) return NULL;
+    SockHandle sock = NativeFlintSocketImpl_GetSock(env, obj, true);
+    if (sock == NULL) return NULL;
 
     switch (opt) {
         case NATIVE_SO_REUSEADDR: {

@@ -168,10 +168,6 @@ FieldValue *FieldsData::getField(const char *name) const {
     return NULL;
 }
 
-FieldValue *FieldsData::getFieldByIndex(uint32_t index) const {
-    return &fields[index];
-}
-
 void FieldsData::destroy(Flint *flint) {
     if (fields) flint->free(fields);
 }

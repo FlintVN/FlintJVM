@@ -98,7 +98,7 @@ jvoid NativeRgb565Graphics_DrawRoundRect(FNIEnv *env, jobject obj, jint c, jint 
     if (r3 < 0) r3 = 0;
     if (r4 < 0) r4 = 0;
     if (!r1 && !r2 && !r3 && !r4)
-        g.fillRect(color, x + ox, y + oy, w, h);
+        g.drawRect(color, x + ox, y + oy, w, h);
     else
         g.drawRoundRect(color, x + ox, y + oy, w, h, r1, r2, r3, r4);
 }
@@ -148,6 +148,19 @@ jvoid NativeRgb565Graphics_DrawPolygon(FNIEnv *env, jobject obj, jint c, jobject
 
 jvoid NativeRgb565Graphics_FillPolygon(FNIEnv *env, jobject obj, jint c, jobject points) {
     // TODO
+}
+
+jvoid NativeRgb565Graphics_DrawChar(FNIEnv *env, jobject obj, jchar ch, jobject font, jint c, jint x, jint y) {
+    if (font == NULL) {
+        env->throwNew(env->findClass("java/lang/NullPointerException"), "font cannot be null");
+        return;
+    }
+    Rgb565GfxInitHelper g((JRgb565Gfx)obj);
+    Font *f = (Font *)((jbyteArray)font->getFieldByIndex(0)->getObj())->getData();
+    jint color = colorRgb565(c);
+    jint ox = ((JRgb565Gfx)obj)->getX();
+    jint oy = ((JRgb565Gfx)obj)->getY();
+    g.drawChar((uint32_t)ch, f, color, x + ox, y + oy);
 }
 
 jvoid NativeRgb565Graphics_DrawString(FNIEnv *env, jobject obj, jstring str, jobject font, jint c, jint x, jint y) {
