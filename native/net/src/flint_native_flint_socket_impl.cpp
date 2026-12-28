@@ -239,8 +239,10 @@ jint NativeFlintSocketImpl_SocketAvailable(FNIEnv *env, jobject obj) {
 jvoid NativeFlintSocketImpl_SocketClose(FNIEnv *env, jobject obj) {
     Hook *hook = NativeFlintSocketImpl_GetHook(env, obj, false);
     if (hook == NULL) return;
+    void *handle = hook->getHandle();
     ((FExec *)env)->getFlint()->removeShutdownHook(hook);
-    NativeFlintSocketImpl_SocketClose(hook->getHandle());
+    obj->getFieldByIndex(0)->getObj()->getFieldByIndex(0)->setInt64(-1);
+    NativeFlintSocketImpl_SocketClose(handle);
 }
 
 jvoid NativeFlintSocketImpl_InitProto(FNIEnv *env) {

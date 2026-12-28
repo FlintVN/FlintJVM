@@ -205,10 +205,12 @@ jvoid NativeFlintDatagramSocketImpl_DatagramSocketCreate(FNIEnv *env, jobject ob
 }
 
 jvoid NativeFlintDatagramSocketImpl_DatagramSocketClose(FNIEnv *env, jobject obj) {
-    Hook *hook = NativeFlintSocketImpl_GetHook(env, obj, true);
+    Hook *hook = NativeFlintSocketImpl_GetHook(env, obj, false);
     if (hook == NULL) return;
+    void *handle = hook->getHandle();
     ((FExec *)env)->getFlint()->removeShutdownHook(hook);
-    NativeFlintSocketImpl_SocketClose(hook->getHandle());
+    obj->getFieldByIndex(0)->getObj()->getFieldByIndex(0)->setInt64(-1);
+    NativeFlintSocketImpl_SocketClose(handle);
 }
 
 jvoid NativeFlintDatagramSocketImpl_SocketSetOption(FNIEnv *env, jobject obj, jint opt, jobject val) {
