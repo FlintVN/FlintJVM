@@ -6,26 +6,22 @@
 
 #if FLINT_API_NET_ENABLED
 
-#ifndef FLINT_TLS_MAX_SOCKETS
-#define FLINT_TLS_MAX_SOCKETS               4
-#endif
-
 #ifndef FLINT_TLS_DEFAULT_OPEN_TIMEOUT_MS
 #define FLINT_TLS_DEFAULT_OPEN_TIMEOUT_MS   30000u
 #endif
 
-jlong NativeTlsSocket_Open(FNIEnv *env, jstring host, jint port, jbyteArray caPem, jint timeout);
-jint NativeTlsSocket_Read(FNIEnv *env, jlong handle, jbyteArray b, jint off, jint len);
-jvoid NativeTlsSocket_Write(FNIEnv *env, jlong handle, jbyteArray b, jint off, jint len);
-jobjectArray NativeTlsSocket_SessionInfo(FNIEnv *env, jlong handle);
-jvoid NativeTlsSocket_Close(FNIEnv *env, jlong handle);
+jlong NativeTlsSocket_Open(FNIEnv *env, jstring host, jint port, jbyteArray caBundle, jint timeout);
+jint NativeTlsSocket_Read(FNIEnv *env, jobject tlsObj, jbyteArray b, jint off, jint len);
+jvoid NativeTlsSocket_Write(FNIEnv *env, jobject tlsObj, jbyteArray b, jint off, jint len);
+jobjectArray NativeTlsSocket_GetSessionInfo(FNIEnv *env, jobject tlsObj);
+jvoid NativeTlsSocket_Close(FNIEnv *env, jobject tlsObj);
 
 inline constexpr NativeMethod tlsSocketMethods[] = {
-    NATIVE_METHOD("open",        "(Ljava/lang/String;I[BI)J", NativeTlsSocket_Open),
-    NATIVE_METHOD("read",        "(J[BII)I",                  NativeTlsSocket_Read),
-    NATIVE_METHOD("write",       "(J[BII)V",                  NativeTlsSocket_Write),
-    NATIVE_METHOD("sessionInfo", "(J)[Ljava/lang/String;",    NativeTlsSocket_SessionInfo),
-    NATIVE_METHOD("close",       "(J)V",                      NativeTlsSocket_Close),
+    NATIVE_METHOD("open",           "(Ljava/lang/String;I[BI)J", NativeTlsSocket_Open),
+    NATIVE_METHOD("read",           "([BII)I",                   NativeTlsSocket_Read),
+    NATIVE_METHOD("write",          "([BII)V",                   NativeTlsSocket_Write),
+    NATIVE_METHOD("getSessionInfo", "()[Ljava/lang/String;",     NativeTlsSocket_GetSessionInfo),
+    NATIVE_METHOD("close",          "()V",                       NativeTlsSocket_Close),
 };
 
 #endif /* FLINT_API_NET_ENABLED */

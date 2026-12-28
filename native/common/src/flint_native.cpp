@@ -27,6 +27,7 @@
 #include "flint_native_inflater.h"
 
 #if FLINT_API_NET_ENABLED
+#include "flint_native_tls_socket.h"
 #include "flint_native_flint_socket_impl.h"
 #include "flint_native_flint_inet_address_impl.h"
 #include "flint_native_flint_socket_input_stream.h"
@@ -65,6 +66,7 @@ static constexpr NativeClass BASE_NATIVE_CLASS_LIST[] = {
     NATIVE_CLASS("java/util/zip/Inflater",               inflaterMethods),
 
 #if FLINT_API_NET_ENABLED
+    NATIVE_CLASS("flint/net/TlsSocket",                  tlsSocketMethods),
     NATIVE_CLASS("flint/net/FlintSocketImpl",            flintSocketImplMethods),
     NATIVE_CLASS("flint/net/FlintInetAddressImpl",       flintInetAddressImplMethods),
     NATIVE_CLASS("flint/net/FlintSocketInputStream",     flintSocketInputStreamMethods),

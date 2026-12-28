@@ -204,11 +204,11 @@ namespace FlintAPI::TlsSocket {
         int64_t notAfterMs;
     };
 
-    TlsHandle *open(const char *host, uint16_t port, uint32_t timeout, const char *caPem, uint32_t caPemLen);
-    int32_t read(TlsHandle *socket, uint8_t *buf, uint32_t len);
-    TlsError write(TlsHandle *socket, const uint8_t *buf, uint32_t len);
-    void getSessionInfo(TlsHandle *socket, TlsSessionInfo *info);
-    void close(TlsHandle *socket, bool notifyPeer = true);
+    TlsHandle open(const char *host, uint16_t port, uint32_t timeout, const char *ca, uint32_t caLen);
+    int32_t read(TlsHandle socket, uint8_t *buf, uint32_t len);
+    TlsError write(TlsHandle socket, const uint8_t *buf, uint32_t len);
+    void getSessionInfo(TlsHandle socket, TlsSessionInfo *info);
+    void close(TlsHandle socket, bool notifyPeer = true);
 };
 #endif /* FLINT_API_NET_ENABLED */
 

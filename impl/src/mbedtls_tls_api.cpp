@@ -10,7 +10,9 @@
 
 #include "mbedtls/build_info.h"
 #include "mbedtls/net_sockets.h"
+extern "C" {
 #include "mbedtls/oid.h"
+}
 #include "mbedtls/ssl.h"
 #include "mbedtls/x509_crt.h"
 
@@ -553,8 +555,8 @@ extern "C" int mbedtls_hardware_poll(void *, unsigned char *output, size_t len, 
 }
 #endif
 
-Tls::TlsHandle *FlintAPI::TlsSocket::open(const char *host, uint16_t port, uint32_t timeout, const char *caPem, uint32_t caPemLen) {
-    if (host == NULL || port == 0 || caPem == NULL)
+Tls::TlsHandle FlintAPI::TlsSocket::open(const char *host, uint16_t port, uint32_t timeout, const char *ca, uint32_t caLen) {
+    if (host == NULL || port == 0 || ca == NULL)
         return NULL;
 
     int64_t deadline = timeout == 0 ? INT64_MAX : System::getTimeMillis() + timeout;
@@ -577,7 +579,7 @@ Tls::TlsHandle *FlintAPI::TlsSocket::open(const char *host, uint16_t port, uint3
     mbedtls_ssl_config_init(&socket->config);
     mbedtls_x509_crt_init(&socket->ca);
 
-    int result = parseCaBundle(&socket->ca, caPem, caPemLen);
+    int result = parseCaBundle(&socket->ca, ca, caLen);
     if (result >= 0)
         result = mbedtls_ssl_config_defaults(&socket->config, MBEDTLS_SSL_IS_CLIENT, MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT);
     if (result == 0) {
@@ -604,15 +606,15 @@ Tls::TlsHandle *FlintAPI::TlsSocket::open(const char *host, uint16_t port, uint3
             status = handshake(socket, deadline);
         if (status == Tls::ERR_OK) {
             socket->handshaken = true;
-            return (Tls::TlsHandle *)socket;
+            return (Tls::TlsHandle)socket;
         }
     }
 
-    FlintAPI::TlsSocket::close((Tls::TlsHandle *)socket, false);
+    FlintAPI::TlsSocket::close((Tls::TlsHandle)socket, false);
     return NULL;
 }
 
-int32_t FlintAPI::TlsSocket::read(Tls::TlsHandle *socket, uint8_t *buf, uint32_t len) {
+int32_t FlintAPI::TlsSocket::read(Tls::TlsHandle socket, uint8_t *buf, uint32_t len) {
     if (socket == NULL)
         return Tls::ERR_CONN_CLOSED;
     if (len == 0)
@@ -647,7 +649,7 @@ int32_t FlintAPI::TlsSocket::read(Tls::TlsHandle *socket, uint8_t *buf, uint32_t
     return Tls::ERR_RECV;
 }
 
-Tls::TlsError FlintAPI::TlsSocket::write(Tls::TlsHandle *socket, const uint8_t *buf, uint32_t len) {
+Tls::TlsError FlintAPI::TlsSocket::write(Tls::TlsHandle socket, const uint8_t *buf, uint32_t len) {
     if (socket == NULL)
         return Tls::ERR_CONN_CLOSED;
     if (len == 0)
@@ -688,7 +690,7 @@ Tls::TlsError FlintAPI::TlsSocket::write(Tls::TlsHandle *socket, const uint8_t *
     return status;
 }
 
-void FlintAPI::TlsSocket::getSessionInfo(Tls::TlsHandle *socket, Tls::TlsSessionInfo *info) {
+void FlintAPI::TlsSocket::getSessionInfo(Tls::TlsHandle socket, Tls::TlsSessionInfo *info) {
     if (info == NULL)
         return;
     *info = {};
@@ -718,7 +720,7 @@ void FlintAPI::TlsSocket::getSessionInfo(Tls::TlsHandle *socket, Tls::TlsSession
     }
 }
 
-void FlintAPI::TlsSocket::close(Tls::TlsHandle *socket, bool notifyPeer) {
+void FlintAPI::TlsSocket::close(Tls::TlsHandle socket, bool notifyPeer) {
     if (socket == NULL)
         return;
 
