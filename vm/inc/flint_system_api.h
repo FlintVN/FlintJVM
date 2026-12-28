@@ -204,7 +204,7 @@ namespace FlintAPI::TlsSocket {
         int64_t notAfterMs;
     };
 
-    TlsHandle open(const char *host, uint16_t port, uint32_t timeout, const char *ca, uint32_t caLen);
+    TlsHandle open(const char *host, uint16_t port, uint32_t timeout, const uint8_t *ca, uint32_t caLen, TlsError *error = NULL);
     int32_t read(TlsHandle socket, uint8_t *buf, uint32_t len);
     TlsError write(TlsHandle socket, const uint8_t *buf, uint32_t len);
     void getSessionInfo(TlsHandle socket, TlsSessionInfo *info);
