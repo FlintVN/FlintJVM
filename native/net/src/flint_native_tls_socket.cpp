@@ -88,7 +88,8 @@ jlong NativeTlsSocket_Open(FNIEnv *env, jstring host, jint port, jbyteArray caBu
     hostBuf[hostLen] = '\0';
 
     uint32_t timeoutMs = timeout == -1 ? 0 : timeout > 0 ? (uint32_t)timeout : FLINT_TLS_DEFAULT_OPEN_TIMEOUT_MS;
-    Tls::TlsHandle sock = Tls::open(hostBuf, (uint16_t)port, timeoutMs, (const char *)caBundle->getData(), caBundle->getLength());
+    Tls::TlsError err = Tls::ERR_OK;
+    Tls::TlsHandle sock = Tls::open(hostBuf, (uint16_t)port, timeoutMs, (const uint8_t *)caBundle->getData(), caBundle->getLength(), &err);
     if (sock != NULL) {
         Hook *hook = ((FExec *)env)->getFlint()->addShutdownHook((FExec *)env, (void *)(uintptr_t)sock, closeHandle);
         if (hook != NULL)
@@ -97,7 +98,7 @@ jlong NativeTlsSocket_Open(FNIEnv *env, jstring host, jint port, jbyteArray caBu
         throwIOException(env, "Cannot register TLS shutdown hook", Tls::ERR_NO_MEM);
         return 0;
     }
-    env->throwNew(env->findClass("java/io/IOException"), "TLS connect failed");
+    throwIOException(env, "TLS connect failed", err != Tls::ERR_OK ? err : Tls::ERR_HANDSHAKE);
     return 0;
 }
 

@@ -13,6 +13,7 @@
 extern "C" {
 #include "mbedtls/oid.h"
 }
+#include "mbedtls/platform.h"
 #include "mbedtls/ssl.h"
 #include "mbedtls/x509_crt.h"
 
@@ -38,6 +39,10 @@ extern "C" {
 #define FLINT_TLS_MAX_HOST_LEN 255u
 #endif
 
+#ifndef FLINT_TLS_CA_MAX_SIZE
+#define FLINT_TLS_CA_MAX_SIZE (256u * 1024u)
+#endif
+
 namespace Net = FlintAPI::Socket;
 namespace System = FlintAPI::System;
 namespace Thread = FlintAPI::Thread;
@@ -60,10 +65,68 @@ struct TlsPeerIp {
     size_t len;
 };
 
+struct CaBundle {
+    const uint8_t *data = NULL;
+    size_t length = 0;
+    uint32_t count = 0;
+
+    static uint16_t read16(const uint8_t *p) {
+        return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+    }
+
+    static uint32_t read32(const uint8_t *p) {
+        return (uint32_t)read16(p) | ((uint32_t)read16(p + 2) << 16);
+    }
+
+    struct Entry {
+        const uint8_t *der;
+        size_t length;
+        const uint8_t *name;
+        size_t nameLen;
+
+        int compare(const uint8_t *other, size_t len) const {
+            int cmp = memcmp(name, other, nameLen < len ? nameLen : len);
+            return cmp != 0 ? cmp : (nameLen > len) - (nameLen < len);
+        }
+    };
+
+    bool get(uint32_t i, Entry &entry) const {
+        const uint8_t *p = data + 8 + (size_t)i * 8;
+        size_t start = read32(p);
+        size_t end = (i + 1 < count) ? read32(p + 8) : length;
+        size_t offset = read16(p + 4);
+        size_t len = read16(p + 6);
+        if (start < 8 + (size_t)count * 8 || end > length || start >= end || len == 0 || offset + len > end - start)
+            return false;
+        entry = {data + start, end - start, data + start + offset, len};
+        return true;
+    }
+
+    bool valid() {
+        if (data == NULL || length < 16 || length > FLINT_TLS_CA_MAX_SIZE || memcmp(data, "FCA1", 4) != 0)
+            return false;
+        count = read32(data + 4);
+        if (count == 0 || count > (length - 8) / 8 || read32(data + 8) != 8 + (size_t)count * 8)
+            return false;
+        Entry prev = {};
+        for (uint32_t i = 0; i < count; ++i) {
+            Entry cur;
+            if (!get(i, cur) || (i > 0 && prev.compare(cur.name, cur.nameLen) > 0))
+                return false;
+            prev = cur;
+        }
+        return true;
+    }
+};
+
 struct TlsSocketImpl {
     mbedtls_ssl_context ssl;
     mbedtls_ssl_config config;
+#if defined(MBEDTLS_X509_TRUSTED_CERTIFICATE_CALLBACK)
+    CaBundle ca;
+#else
     mbedtls_x509_crt ca;
+#endif
     FMutex lock;
     TlsPeerIp peerIp;
     Net::SockHandle sock = NULL;
@@ -247,15 +310,59 @@ static Tls::TlsError ensureCryptoInit(void) {
     return Tls::ERR_OK;
 }
 
-static int parseCaBundle(mbedtls_x509_crt *ca, const char *caPem, uint32_t caPemLen) {
-    if (caPem == NULL)
-        return -1;
-    if (caPemLen == 0)
-        return mbedtls_x509_crt_parse(ca, (const unsigned char *)caPem, strlen(caPem) + 1);
-    if (caPem[caPemLen - 1] != '\0')
-        return -1;
-    return mbedtls_x509_crt_parse(ca, (const unsigned char *)caPem, (size_t)caPemLen);
+#if defined(MBEDTLS_X509_TRUSTED_CERTIFICATE_CALLBACK)
+static int findTrustedCa(void *ctx, const mbedtls_x509_crt *child, mbedtls_x509_crt **candidates) {
+    *candidates = NULL;
+    const CaBundle &bundle = *(const CaBundle *)ctx;
+    if (bundle.data == NULL || bundle.count == 0)
+        return 0;
+    const auto &issuer = child->issuer_raw;
+    uint32_t first = 0;
+    uint32_t last = bundle.count;
+    CaBundle::Entry entry;
+    while (first < last) {
+        uint32_t mid = first + (last - first) / 2;
+        if (!bundle.get(mid, entry))
+            return MBEDTLS_ERR_X509_INVALID_FORMAT;
+        if (entry.compare(issuer.p, issuer.len) < 0)
+            first = mid + 1;
+        else
+            last = mid;
+    }
+    for (uint32_t i = first; i < bundle.count; ++i) {
+        if (!bundle.get(i, entry))
+            return MBEDTLS_ERR_X509_INVALID_FORMAT;
+        if (entry.compare(issuer.p, issuer.len) != 0)
+            break;
+        if (*candidates == NULL) {
+            *candidates = (mbedtls_x509_crt *)mbedtls_calloc(1, sizeof(mbedtls_x509_crt));
+            if (*candidates == NULL)
+                return MBEDTLS_ERR_X509_ALLOC_FAILED;
+            mbedtls_x509_crt_init(*candidates);
+        }
+        int result = mbedtls_x509_crt_parse_der(*candidates, entry.der, entry.length);
+        if (result != 0) {
+            mbedtls_x509_crt_free(*candidates);
+            mbedtls_free(*candidates);
+            *candidates = NULL;
+            return result;
+        }
+    }
+    return 0;
 }
+#else
+static int parseCaBundle(mbedtls_x509_crt *ca, const CaBundle &bundle) {
+    uint32_t parsed = 0;
+    for (uint32_t i = 0; i < bundle.count; ++i) {
+        CaBundle::Entry entry;
+        if (!bundle.get(i, entry))
+            return -1;
+        if (mbedtls_x509_crt_parse_der(ca, entry.der, entry.length) == 0)
+            ++parsed;
+    }
+    return parsed > 0 ? 0 : -1;
+}
+#endif
 
 static bool getSocketAddress(Net::SockAddrInfo entry, uint16_t port, Net::SockAddr *address) {
     *address = {};
@@ -555,36 +662,65 @@ extern "C" int mbedtls_hardware_poll(void *, unsigned char *output, size_t len, 
 }
 #endif
 
-Tls::TlsHandle FlintAPI::TlsSocket::open(const char *host, uint16_t port, uint32_t timeout, const char *ca, uint32_t caLen) {
-    if (host == NULL || port == 0 || ca == NULL)
+Tls::TlsHandle FlintAPI::TlsSocket::open(const char *host, uint16_t port, uint32_t timeout, const uint8_t *ca, uint32_t caLen, Tls::TlsError *error) {
+    auto setError = [&](Tls::TlsError err) {
+        if (error != NULL)
+            *error = err;
+    };
+
+    setError(Tls::ERR_OK);
+    if (host == NULL || port == 0) {
+        setError(Tls::ERR_INVALID_HOST);
         return NULL;
+    }
+
+    CaBundle bundle = {ca, caLen, 0};
+    if (!bundle.valid()) {
+        setError(Tls::ERR_TLS_INIT);
+        return NULL;
+    }
 
     int64_t deadline = timeout == 0 ? INT64_MAX : System::getTimeMillis() + timeout;
     TlsPeerIp ip = {};
     char dnsName[FLINT_TLS_MAX_HOST_LEN];
-    if (!preparePeer(host, &ip, dnsName))
+    if (!preparePeer(host, &ip, dnsName)) {
+        setError(Tls::ERR_INVALID_HOST);
         return NULL;
+    }
 
-    if (ensureCryptoInit() != Tls::ERR_OK)
+    Tls::TlsError initStatus = ensureCryptoInit();
+    if (initStatus != Tls::ERR_OK) {
+        setError(initStatus);
         return NULL;
+    }
 
     void *mem = System::malloc(sizeof(TlsSocketImpl));
-    if (mem == NULL)
+    if (mem == NULL) {
+        setError(Tls::ERR_NO_MEM);
         return NULL;
+    }
     TlsSocketImpl *socket = new (mem) TlsSocketImpl();
     socket->peerIp = ip;
 
     cryptoLock.lock();
     mbedtls_ssl_init(&socket->ssl);
     mbedtls_ssl_config_init(&socket->config);
+#if defined(MBEDTLS_X509_TRUSTED_CERTIFICATE_CALLBACK)
+    socket->ca = bundle;
+    int result = 0;
+#else
     mbedtls_x509_crt_init(&socket->ca);
-
-    int result = parseCaBundle(&socket->ca, ca, caLen);
-    if (result >= 0)
+    int result = parseCaBundle(&socket->ca, bundle);
+#endif
+    if (result == 0)
         result = mbedtls_ssl_config_defaults(&socket->config, MBEDTLS_SSL_IS_CLIENT, MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT);
     if (result == 0) {
         mbedtls_ssl_conf_authmode(&socket->config, MBEDTLS_SSL_VERIFY_REQUIRED);
+#if defined(MBEDTLS_X509_TRUSTED_CERTIFICATE_CALLBACK)
+        mbedtls_ssl_conf_ca_cb(&socket->config, findTrustedCa, &socket->ca);
+#else
         mbedtls_ssl_conf_ca_chain(&socket->config, &socket->ca, NULL);
+#endif
 #if MBEDTLS_VERSION_MAJOR < 4
         mbedtls_ssl_conf_rng(&socket->config, mbedtls_ctr_drbg_random, &tlsCrypto.drbg);
 #endif
@@ -605,10 +741,16 @@ Tls::TlsHandle FlintAPI::TlsSocket::open(const char *host, uint16_t port, uint32
         if (status == Tls::ERR_OK)
             status = handshake(socket, deadline);
         if (status == Tls::ERR_OK) {
+#if defined(MBEDTLS_X509_TRUSTED_CERTIFICATE_CALLBACK)
+            socket->ca = {};
+#endif
             socket->handshaken = true;
             return (Tls::TlsHandle)socket;
         }
+        setError(status);
     }
+    else
+        setError(result == MBEDTLS_ERR_SSL_ALLOC_FAILED ? Tls::ERR_NO_MEM : Tls::ERR_TLS_INIT);
 
     FlintAPI::TlsSocket::close((Tls::TlsHandle)socket, false);
     return NULL;
@@ -743,7 +885,9 @@ void FlintAPI::TlsSocket::close(Tls::TlsHandle socket, bool notifyPeer) {
     cryptoLock.lock();
     mbedtls_ssl_free(&s->ssl);
     mbedtls_ssl_config_free(&s->config);
+#if !defined(MBEDTLS_X509_TRUSTED_CERTIFICATE_CALLBACK)
     mbedtls_x509_crt_free(&s->ca);
+#endif
     cryptoLock.unlock();
 
     s->~TlsSocketImpl();
