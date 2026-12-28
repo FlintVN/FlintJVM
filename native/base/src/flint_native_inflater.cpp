@@ -154,7 +154,8 @@ jvoid NativeInflater_Reset(FNIEnv *env, jlong addr) {
 
 jvoid NativeInflater_End(FNIEnv *env, jlong addr) {
     if (addr != 0) {
+        mz_stream *strm = getMzStream((Hook *)(int64_t)addr);
         ((FExec *)env)->getFlint()->removeShutdownHook((Hook *)(int64_t)addr);
-        NativeInflater_InflaterEnd(getMzStream((Hook *)(int64_t)addr));
+        NativeInflater_InflaterEnd(strm);
     }
 }

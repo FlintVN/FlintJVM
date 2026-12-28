@@ -135,6 +135,10 @@ jvoid NativeFlintSocketImpl_SocketCreate(FNIEnv *env, jobject obj) {
 }
 
 jvoid NativeFlintSocketImpl_SocketConnect(FNIEnv *env, jobject obj, jobject address, jint port) {
+    NativeFlintSocketImpl_SocketConnectTimed(env, obj, address, port, 0);
+}
+
+jvoid NativeFlintSocketImpl_SocketConnectTimed(FNIEnv *env, jobject obj, jobject address, jint port, jint timeout) {
     SockHandle sock = NativeFlintSocketImpl_GetSock(env, obj, true);
     if (sock == NULL) return;
 
@@ -148,12 +152,18 @@ jvoid NativeFlintSocketImpl_SocketConnect(FNIEnv *env, jobject obj, jobject addr
     SockError err = connect(sock, &addr);
     if (err == SOCK_OK) return;
     else if (err == SOCK_INPROGRESS) {
+        int64_t deadline = getTimeMillis() + timeout;
         while (!env->hasTerminateRequest()) {
+            if (timeout > 0 && getTimeMillis() >= deadline) {
+                env->throwNew(env->findClass("java/net/SocketTimeoutException"), "Connect timed out");
+                return;
+            }
             bool connected;
             if (isConnected(sock, &connected) != SOCK_OK)
                 break;
             if (connected == true)
                 return;
+            FlintAPI::Thread::yield();
         }
     }
     env->throwNew(env->findClass("java/io/IOException"), "Connect error");
@@ -229,8 +239,10 @@ jint NativeFlintSocketImpl_SocketAvailable(FNIEnv *env, jobject obj) {
 jvoid NativeFlintSocketImpl_SocketClose(FNIEnv *env, jobject obj) {
     Hook *hook = NativeFlintSocketImpl_GetHook(env, obj, false);
     if (hook == NULL) return;
+    void *handle = hook->getHandle();
     ((FExec *)env)->getFlint()->removeShutdownHook(hook);
-    NativeFlintSocketImpl_SocketClose(hook->getHandle());
+    obj->getFieldByIndex(0)->getObj()->getFieldByIndex(0)->setInt64(-1);
+    NativeFlintSocketImpl_SocketClose(handle);
 }
 
 jvoid NativeFlintSocketImpl_InitProto(FNIEnv *env) {
