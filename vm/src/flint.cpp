@@ -107,9 +107,13 @@ bool Flint::isHeapPointer(void *p) {
     return (((uintptr_t)p & 0x03) == 0) && (heapStart <= p) && (p <= headEnd);
 }
 
-void *Flint::malloc(FExec *ctx, uint32_t size) {
+JObject *Flint::allocObject(FExec *ctx, uint32_t size) {
     if (++objectCountToGc >= OBJECT_COUNT_TO_GC)
         gc();
+    return (JObject *)malloc(ctx, size);
+}
+
+void *Flint::malloc(FExec *ctx, uint32_t size) {
     void *p = FlintAPI::System::malloc(size);
     if (p == NULL) {
         gc();
@@ -559,7 +563,7 @@ void Flint::freeExecution(FExec *exec) {
 
 JObject *Flint::newObject(FExec *ctx, JClass *type) {
     if (type == NULL) return NULL;
-    JObject *newObj = (JObject *)Flint::malloc(ctx, sizeof(JObject) + sizeof(FieldsData));
+    JObject *newObj = allocObject(ctx, sizeof(JObject) + sizeof(FieldsData));
     if (newObj == NULL) return NULL;
     new (newObj)JObject(sizeof(FieldsData), type);
 
@@ -580,7 +584,7 @@ JObject *Flint::newArray(FExec *ctx, JClass *type, uint32_t count) {
             ctx->throwNew(ctx->getFlint()->findClass(ctx, "java/lang/IllegalArgumentException"));
         return NULL;
     }
-    JObject *newObj = (JObject *)Flint::malloc(ctx, sizeof(JObject) + compSz * count);
+    JObject *newObj = allocObject(ctx, sizeof(JObject) + compSz * count);
     if (newObj == NULL) return NULL;
     new (newObj)JObject(compSz * count, type);
     newObj->clearData();
@@ -724,7 +728,7 @@ JClass *Flint::newClass(FExec *ctx, const char *clsName, uint16_t length, uint8_
     ClassLoader *jClsLoader = clsOfCls->getClassLoader();
     if (jClsLoader == NULL) return NULL;
 
-    JClass *cls = (JClass *)Flint::malloc(ctx, JClass::size());
+    JClass *cls = (JClass *)allocObject(ctx, JClass::size());
     if (cls == NULL) return NULL;
     /* Make sure clsName string is managed */
     clsName = ((flag & 0x01) || clsName[0] == '[') ? getUtf8(ctx, clsName, length) : loader->getName();
@@ -748,7 +752,7 @@ JClass *Flint::newClassOfClass(FExec *ctx) {
     ClassLoader *jClsLoader = findLoader(ctx, "java/lang/Class");
     if (jClsLoader == NULL) return NULL;
 
-    JClass *cls = (JClass *)Flint::malloc(ctx, JClass::size());
+    JClass *cls = (JClass *)allocObject(ctx, JClass::size());
     if (cls == NULL) return NULL;
     new (cls)JClass(jClsLoader->getName(), jClsLoader);
 

@@ -55,6 +55,8 @@ private:
     void updateHeapRegion(void *p);
     void resetHeapRegion(void);
     bool isHeapPointer(void *p);
+
+    JObject *allocObject(FExec *ctx, uint32_t size);
 public:
     static bool init(void);
 
