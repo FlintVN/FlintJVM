@@ -3,6 +3,7 @@
 
 #include "flint_native.h"
 
+jstring NativeInteger_ToString(FNIEnv *env, jint i);
 jint NativeInteger_StringSize(FNIEnv *env, jint x);
 jint NativeInteger_Compare(FNIEnv *env, jint x, jint y);
 jint NativeInteger_CompareUnsigned(FNIEnv *env, jint x, jint y);
@@ -26,6 +27,7 @@ jint NativeInteger_Max(FNIEnv *env, jint a, jint b);
 jint NativeInteger_Min(FNIEnv *env, jint a, jint b);
 
 inline constexpr NativeMethod integerMethods[] = {
+    NATIVE_METHOD("toString",              "(I)Ljava/lang/String;", NativeInteger_ToString),
     NATIVE_METHOD("stringSize",            "(I)I",  NativeInteger_StringSize),
     NATIVE_METHOD("compare",               "(II)I", NativeInteger_Compare),
     NATIVE_METHOD("compareUnsigned",       "(II)I", NativeInteger_CompareUnsigned),

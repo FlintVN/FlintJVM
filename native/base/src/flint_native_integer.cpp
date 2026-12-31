@@ -1,6 +1,10 @@
 
 #include <bit>
 #include <cstdint>
+#include <string.h>
+#include "flint.h"
+#include "flint_java_string.h"
+#include "flint_array_object.h"
 #include "flint_native_integer.h"
 
 static inline __attribute__((always_inline)) uint32_t parallelSuffix(uint32_t x) {
@@ -10,6 +14,36 @@ static inline __attribute__((always_inline)) uint32_t parallelSuffix(uint32_t x)
     x ^= x << 8;
     x ^= x << 16;
     return x;
+}
+
+jstring NativeInteger_ToString(FNIEnv *env, jint i) {
+    char tmp[12];
+    char *p = tmp + sizeof(tmp);
+    uint32_t u = (i < 0) ? (0U - (uint32_t)i) : (uint32_t)i;
+    do {
+        *--p = (char)('0' + (u % 10U));
+        u /= 10U;
+    } while (u != 0);
+    if (i < 0)
+        *--p = '-';
+    uint32_t len = (uint32_t)((tmp + sizeof(tmp)) - p);
+
+    FExec *exec = (FExec *)env;
+    Flint *flint = exec->getFlint();
+    JString *ret = (JString *)flint->newObject(exec, flint->getClassOfString(exec));
+    if (ret == NULL)
+        return NULL;
+    jbyteArray buf = env->newByteArray(len);
+    if (buf == NULL) {
+        flint->freeObject(ret);
+        return NULL;
+    }
+    memcpy(buf->getData(), p, len);
+    ret->setValue(buf);
+    ret->setCoder(0);
+    ret->setHash(0);
+    ret->setHashIsZero(false);
+    return ret;
 }
 
 jint NativeInteger_StringSize(FNIEnv *env, jint x) {

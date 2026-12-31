@@ -13,6 +13,9 @@
 #include "flint_native_long.h"
 #include "flint_native_object.h"
 #include "flint_native_string.h"
+#include "flint_native_abstract_string_builder.h"
+#include "flint_native_arrays.h"
+#include "flint_native_arrays_support.h"
 #include "flint_native_system.h"
 #include "flint_native_thread.h"
 #include "flint_native_method.h"
@@ -54,6 +57,9 @@ static constexpr NativeClass BASE_NATIVE_CLASS_LIST[] = {
     NATIVE_CLASS("java/lang/Long",                       longMethods),
     NATIVE_CLASS("java/lang/Object",                     objectMethods),
     NATIVE_CLASS("java/lang/String",                     stringMethods),
+    NATIVE_CLASS("java/lang/AbstractStringBuilder",      abstractStringBuilderMethods),
+    NATIVE_CLASS("java/util/Arrays",                     arraysMethods),
+    NATIVE_CLASS("jdk/internal/util/ArraysSupport",      arraysSupportMethods),
     NATIVE_CLASS("java/lang/System",                     systemMethods),
     NATIVE_CLASS("java/lang/Thread",                     threadMethods),
     NATIVE_CLASS("java/lang/Runtime",                    runtimeMethods),
