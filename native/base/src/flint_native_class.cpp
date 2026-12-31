@@ -396,9 +396,10 @@ jstringArray NativeClass_GetClassPath(FNIEnv *env) {
     uint32_t count = 1;
     while (FlintAPI::System::getClassPath(count - 1) != NULL)
         count++;
-    jstringArray clsPath = (jstringArray)env->newObjectArray(env->findClass("java/lang/String"), count);
+    Flint *flint = ((FExec *)env)->getFlint();
+    jstringArray clsPath = (jstringArray)env->newObjectArray(flint->getClassOfString((FExec *)env), count);
     if (clsPath == NULL) return NULL;
-    jstring str = env->newString(((FExec *)env)->getFlint()->getProgram());
+    jstring str = env->newString(flint->getProgram());
     if (str == NULL) {
         freeStringArray(env, clsPath, 0);
         return NULL;

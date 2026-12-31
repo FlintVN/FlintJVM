@@ -40,6 +40,7 @@ private:
 
     JClass *classOfClass;
     JClass *classOfObject;
+    JClass *classOfString;
     JClass *classOfCloneable;
     JClass *classOfSerializable;
     JClass *classOfPrimArray[8];
@@ -97,6 +98,7 @@ public:
     JClass *getPrimitiveClass(FExec *ctx, const char *name, uint16_t length = 0xFFFF);
     JClass *getClassOfClass(FExec *ctx);
     JClass *getClassOfObject(FExec *ctx);
+    JClass *getClassOfString(FExec *ctx);
     JClass *getClassOfCloneable(FExec *ctx);
     JClass *getClassOfSerializable(FExec *ctx);
     JClass *getClassOfPrimArray(FExec *ctx, uint8_t atype);

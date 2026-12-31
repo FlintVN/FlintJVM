@@ -77,6 +77,7 @@ Flint::Flint(void) : flintLock(), loaders(), classes(), utf8s(), constStr(), exe
 
     this->classOfClass = NULL;
     this->classOfObject = NULL;
+    this->classOfString = NULL;
     this->classOfCloneable = NULL;
     this->classOfSerializable = NULL;
     for (uint8_t i = 0; i < LENGTH(classOfPrimArray); i++)
@@ -645,7 +646,7 @@ JObject *Flint::newMultiArray(FExec *ctx, JClass *type, intptr_t *counts, uint8_
 }
 
 JString *Flint::newString(FExec *ctx, const char *utf8) {
-    JString *str = (JString *)newObject(ctx, Flint::findClass(ctx, "java/lang/String"));
+    JString *str = (JString *)newObject(ctx, getClassOfString(ctx));
     if (str == NULL) return NULL;
     str->setUtf8(this, ctx, utf8);
     return str;
@@ -660,7 +661,7 @@ JString *Flint::newAscii(FExec *ctx, const char *format, ...) {
 }
 
 JString *Flint::newAscii(FExec *ctx, const char *format, va_list args) {
-    JString *str = (JString *)newObject(ctx, Flint::findClass(ctx, "java/lang/String"));
+    JString *str = (JString *)newObject(ctx, getClassOfString(ctx));
     if (str == NULL) return NULL;
     str->setAscii(this, ctx, format, args);
     return str;
@@ -900,6 +901,17 @@ JClass *Flint::getClassOfObject(FExec *ctx) {
     unlock();
 
     return classOfObject;
+}
+
+JClass *Flint::getClassOfString(FExec *ctx) {
+    if (classOfString != NULL) return classOfString;
+
+    lock();
+    if (classOfString != NULL) { unlock(); return classOfString; }
+    classOfString = findClass(ctx, "java/lang/String");
+    unlock();
+
+    return classOfString;
 }
 
 JClass *Flint::getClassOfCloneable(FExec *ctx) {
@@ -1299,6 +1311,7 @@ void Flint::freeAllClassLoader(void) {
     loaders.clear();
     classOfClass = NULL;
     classOfObject = NULL;
+    classOfString = NULL;
     classOfCloneable = NULL;
     classOfSerializable = NULL;
     for (uint8_t i = 0; i < LENGTH(classOfPrimArray); i++)

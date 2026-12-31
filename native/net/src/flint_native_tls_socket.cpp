@@ -156,7 +156,7 @@ jobjectArray NativeTlsSocket_GetSessionInfo(FNIEnv *env, jobject tlsObj) {
     }
     Tls::getSessionInfo((Tls::TlsHandle)hook->getHandle(), info);
 
-    jobjectArray arr = env->newObjectArray(env->findClass("java/lang/String"), 9);
+    jobjectArray arr = env->newObjectArray(((FExec *)env)->getFlint()->getClassOfString((FExec *)env), 9);
     if (arr == NULL) {
         FlintAPI::System::free(info);
         return NULL;
