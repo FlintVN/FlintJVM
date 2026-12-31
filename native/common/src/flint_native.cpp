@@ -10,6 +10,7 @@
 #include "flint_native_float.h"
 #include "flint_native_double.h"
 #include "flint_native_integer.h"
+#include "flint_native_long.h"
 #include "flint_native_object.h"
 #include "flint_native_string.h"
 #include "flint_native_system.h"
@@ -50,6 +51,7 @@ static constexpr NativeClass BASE_NATIVE_CLASS_LIST[] = {
     NATIVE_CLASS("java/lang/Float",                      floatMethods),
     NATIVE_CLASS("java/lang/Double",                     doubleMethods),
     NATIVE_CLASS("java/lang/Integer",                    integerMethods),
+    NATIVE_CLASS("java/lang/Long",                       longMethods),
     NATIVE_CLASS("java/lang/Object",                     objectMethods),
     NATIVE_CLASS("java/lang/String",                     stringMethods),
     NATIVE_CLASS("java/lang/System",                     systemMethods),
