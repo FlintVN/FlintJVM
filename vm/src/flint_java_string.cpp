@@ -129,7 +129,7 @@ uint16_t JString::getCharAt(uint32_t index) const {
 int32_t JString::compareTo(JString *other) const {
     uint32_t len1 = getLength();
     uint32_t len2 = other->getLength();
-    uint32_t len = (len1 > len2) ? len1 : len2;
+    uint32_t len = (len1 < len2) ? len1 : len2;
     for (uint32_t i = 0; i < len; i++) {
         uint16_t c1 = getCharAt(i);
         uint16_t c2 = other->getCharAt(i);

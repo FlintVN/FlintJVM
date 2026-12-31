@@ -62,6 +62,10 @@ int16_t *JInt16Array::getData(void) const {
     return (int16_t *)data;
 }
 
+uint32_t JUInt16Array::getLength(void) const {
+    return size / sizeof(uint16_t);
+}
+
 uint16_t *JUInt16Array::getData(void) const {
     return (uint16_t *)data;
 }
